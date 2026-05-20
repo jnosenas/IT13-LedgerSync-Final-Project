@@ -1,0 +1,403 @@
+@page "/users"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!StateService.IsAuthenticated || (StateService.CurrentUser?.Role != "SuperAdmin" && StateService.CurrentUser?.Role != "FinanceAdmin"))
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>You must be logged in as Super Admin or Finance Admin to access this page.</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">User Management</h1>
+            <button @onclick="@(() => showAddModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add User</button>
+        </div>
+
+        <!-- Filters -->
+        <div style="background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; gap: 16px; align-items: center;">
+            <div style="flex: 1;">
+                <input type="text" placeholder="Search users..." @bind="searchQuery" style="width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+            </div>
+            <select @bind="roleFilter" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                <option value="">All Roles</option>
+                @if (StateService.CurrentUser?.Role == "SuperAdmin")
+                {
+                    <option value="FinanceAdmin">FinanceAdmin</option>
+                }
+                else if (StateService.CurrentUser?.Role == "FinanceAdmin")
+                {
+                    <option value="Manager">Manager</option>
+                    <option value="Cashier">Cashier</option>
+                }
+                else if (StateService.CurrentUser?.Role == "Manager")
+                {
+                    <option value="Cashier">Cashier</option>
+                }
+            </select>
+            <select @bind="statusFilter" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                <option value="">All Status</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+            </select>
+        </div>
+
+        <!-- Users Table -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            @if (isLoading)
+            {
+                <div style="padding: 40px; text-align: center;">
+                    <LoadingSpinner Size="large" Message="Loading users..." />
+                </div>
+            }
+            else if (filteredUsers.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Name</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Username</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Role</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Created</th>
+                            <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var user in filteredUsers)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(filteredUsers.IndexOf(user) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@user.FullName</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@user.Username</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(user.Role == "SuperAdmin" ? "background: #dbeafe; color: #1e40af;" : user.Role == "Manager" ? "background: #fef3c7; color: #92400e;" : "background: #e0e7ff; color: #3730a3;");">@user.Role</span>
+                                </td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@(user.Store?.StoreName ?? "N/A")</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(user.IsActive ? "background: #d1fae5; color: #065f46;" : "background: #fee2e2; color: #991b1b;");">@(user.IsActive ? "Active" : "Inactive")</span>
+                                </td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@user.CreatedAt.ToString("MMM dd, yyyy")</td>
+                                <td style="padding: 12px 16px; text-align: center;">
+                                    <button @onclick="@(() => EditUser(user))" style="padding: 4px 8px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Edit</button>
+                                    @if (user.UserId != StateService.CurrentUser?.UserId)
+                                    {
+                                        <button @onclick="@(() => DeleteUser(user))" style="padding: 4px 8px; background: #dc2626; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">Delete</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="👥" Title="No users found" Description="Add users to manage your team" />
+            }
+        </div>
+    </div>
+    <Toast @ref="toast" />
+}
+
+<!-- Add/Edit User Modal -->
+@if (showAddModal || showEditModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">@(showEditModal ? "Edit User" : "Add User")</h2>
+            <EditForm Model="@userModel" OnValidSubmit="@SaveUser">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Full Name</label>
+                    <InputText @bind-Value="userModel.FullName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => userModel.FullName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Username</label>
+                    <InputText @bind-Value="userModel.Username" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => userModel.Username" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                @if (!showEditModal)
+                {
+                    <div style="margin-bottom: 16px;">
+                        <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Password</label>
+                        <InputText type="password" @bind-Value="userModel.Password" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                        <ValidationMessage For="() => userModel.Password" style="color: #dc2626; font-size: 12px;" />
+                    </div>
+                }
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Role</label>
+                    <InputSelect @bind-Value="userModel.Role" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="">Select Role</option>
+                        @if (StateService.CurrentUser?.Role == "SuperAdmin")
+                        {
+                            <option value="FinanceAdmin">FinanceAdmin</option>
+                        }
+                        else if (StateService.CurrentUser?.Role == "FinanceAdmin")
+                        {
+                            <option value="Manager">Manager</option>
+                            <option value="Cashier">Cashier</option>
+                        }
+                        else if (StateService.CurrentUser?.Role == "Manager")
+                        {
+                            <option value="Cashier">Cashier</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => userModel.Role" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Store</label>
+                    @if (StateService.CurrentUser?.Role == "Manager" || StateService.CurrentUser?.Role == "FinanceAdmin")
+                    {
+                        <input type="text" value="@(StateService.CurrentUser.Store?.StoreName ?? "N/A")" readonly style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; background: #f3f4f6;" />
+                    }
+                    else
+                    {
+                        <InputSelect @bind-Value="userModel.StoreId" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                            <option value="">Select Store</option>
+                            @foreach (var store in stores)
+                            {
+                                <option value="@store.StoreId">@store.StoreName</option>
+                            }
+                        </InputSelect>
+                    }
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save</button>
+                    <button type="button" @onclick="@CloseModal" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<User> users = new();
+    private List<Store> stores = new();
+    private List<User> filteredUsers = new();
+    private string searchQuery = string.Empty;
+    private string roleFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private bool showAddModal = false;
+    private bool showEditModal = false;
+    private User? editingUser;
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private UserFormModel userModel = new();
+
+    private class UserFormModel
+    {
+        [Required(ErrorMessage = "Full Name is required")]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Username is required")]
+        public string Username { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Role is required")]
+        public string Role { get; set; } = string.Empty;
+
+        public int StoreId { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var currentUser = StateService.CurrentUser;
+            var query = DbContext.Users.Include(u => u.Store).AsQueryable();
+
+            // Role-based visibility filtering
+            if (currentUser?.Role == "SuperAdmin")
+            {
+                // SuperAdmin sees only store owners
+                query = query.Where(u => u.Role == "FinanceAdmin");
+            }
+            else if (currentUser?.Role == "FinanceAdmin")
+            {
+                // FinanceAdmin sees Managers and Cashiers in their own store
+                query = query.Where(u => (u.Role == "Manager" || u.Role == "Cashier") && u.StoreId == currentUser.StoreId);
+            }
+            else if (currentUser?.Role == "Manager")
+            {
+                // Manager sees only Cashiers in their own store
+                query = query.Where(u => u.Role == "Cashier" && u.StoreId == currentUser.StoreId);
+            }
+
+            users = await query.OrderByDescending(u => u.CreatedAt).ToListAsync();
+            stores = await DbContext.Stores.Where(s => s.SubscriptionStatus == "Active").ToListAsync();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading users: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        var query = users.AsQueryable();
+
+        if (!string.IsNullOrEmpty(searchQuery))
+        {
+            query = query.Where(u =>
+                u.FullName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                u.Username.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(roleFilter))
+        {
+            query = query.Where(u => u.Role == roleFilter);
+        }
+
+        if (!string.IsNullOrEmpty(statusFilter))
+        {
+            query = query.Where(u =>
+                statusFilter == "active" ? u.IsActive : !u.IsActive);
+        }
+
+        filteredUsers = query.ToList();
+    }
+
+    private async Task SaveUser()
+    {
+        try
+        {
+            var currentUser = StateService.CurrentUser;
+
+            if (!CanCurrentUserManageRole(userModel.Role))
+            {
+                return;
+            }
+            
+            if (showEditModal && editingUser != null)
+            {
+                editingUser.FullName = userModel.FullName;
+                editingUser.Username = userModel.Username;
+                editingUser.Role = userModel.Role;
+                // Manager and FinanceAdmin cannot change store assignment
+                if (currentUser?.Role == "SuperAdmin")
+                {
+                    editingUser.StoreId = userModel.StoreId > 0 ? userModel.StoreId : null;
+                }
+                DbContext.Users.Update(editingUser);
+            }
+            else
+            {
+                int? assignedStoreId = null;
+                if (currentUser?.Role == "Manager" || currentUser?.Role == "FinanceAdmin")
+                {
+                    assignedStoreId = currentUser.StoreId;
+                }
+                else if (currentUser?.Role == "SuperAdmin")
+                {
+                    assignedStoreId = userModel.StoreId > 0 ? userModel.StoreId : null;
+                }
+
+                var newUser = new User
+                {
+                    FullName = userModel.FullName,
+                    Username = userModel.Username,
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(userModel.Password),
+                    Role = userModel.Role,
+                    StoreId = assignedStoreId,
+                    CreatedAt = DateTime.UtcNow,
+                    IsActive = true
+                };
+                DbContext.Users.Add(newUser);
+            }
+
+            await DbContext.SaveChangesAsync();
+            CloseModal();
+            await LoadData();
+            toast?.ShowToast("User saved successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error saving user: {ex.Message}", "error");
+        }
+    }
+
+    private bool CanCurrentUserManageRole(string role)
+    {
+        return StateService.CurrentUser?.Role switch
+        {
+            "SuperAdmin" => role == "FinanceAdmin",
+            "FinanceAdmin" => role == "Manager" || role == "Cashier",
+            "Manager" => role == "Cashier",
+            _ => false
+        };
+    }
+
+    private void EditUser(User user)
+    {
+        editingUser = user;
+        userModel = new UserFormModel
+        {
+            FullName = user.FullName,
+            Username = user.Username,
+            Role = user.Role,
+            StoreId = user.StoreId ?? 0
+        };
+        showEditModal = true;
+    }
+
+    private async Task ToggleUserStatus(User user)
+    {
+        try
+        {
+            user.IsActive = !user.IsActive;
+            DbContext.Users.Update(user);
+            await DbContext.SaveChangesAsync();
+            await LoadData();
+            toast?.ShowToast("User status updated successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error toggling user status: {ex.Message}", "error");
+        }
+    }
+
+    private async Task DeleteUser(User user)
+    {
+        try
+        {
+            DbContext.Users.Remove(user);
+            await DbContext.SaveChangesAsync();
+            await LoadData();
+            toast?.ShowToast("User deleted successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error deleting user: {ex.Message}", "error");
+        }
+    }
+
+    private void CloseModal()
+    {
+        showAddModal = false;
+        showEditModal = false;
+        editingUser = null;
+        userModel = new UserFormModel();
+    }
+}

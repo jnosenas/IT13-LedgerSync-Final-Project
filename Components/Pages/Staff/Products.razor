@@ -1,0 +1,580 @@
+@page "/products"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Products / Inventory</h1>
+            <button @onclick="@(() => showAddModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add Product</button>
+        </div>
+
+        <!-- Filters -->
+        <div style="background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
+            <div style="flex: 1;">
+                <input type="text" placeholder="Search products..." @bind="searchQuery" @oninput="ApplyFilters" style="width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+            </div>
+            <select @bind="categoryFilter" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                <option value="">All Categories</option>
+                <option value="Noodles & Instant Food">Noodles & Instant Food</option>
+                <option value="Beverages">Beverages</option>
+                <option value="Bread & Bakery">Bread & Bakery</option>
+                <option value="Condiments & Seasoning">Condiments & Seasoning</option>
+                <option value="Household & Cleaning">Household & Cleaning</option>
+                <option value="Snacks & Candy">Snacks & Candy</option>
+                <option value="Dairy & Eggs">Dairy & Eggs</option>
+            </select>
+            <select @bind="stockFilter" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                <option value="">All Stock Levels</option>
+                <option value="low">Low Stock (0-4)</option>
+                <option value="out">Out of Stock</option>
+                <option value="in">In Stock (5+)</option>
+            </select>
+        </div>
+
+        <!-- Summary -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px;">
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Total Products</div>
+                <div style="font-size: 24px; font-weight: 700; color: #0f2d52;">@totalProducts</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #f59e0b;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Low Stock</div>
+                <div style="font-size: 24px; font-weight: 700; color: #f59e0b;">@lowStockCount</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #e53e3e;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Out of Stock</div>
+                <div style="font-size: 24px; font-weight: 700; color: #e53e3e;">@outOfStockCount</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #1d9e75;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Inventory Value</div>
+                <div style="font-size: 24px; font-weight: 700; color: #1d9e75;">@($"PHP {inventoryValue:N2}")</div>
+            </div>
+        </div>
+
+        <!-- Products Table -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            @if (isLoading)
+            {
+                <div style="padding: 40px; text-align: center;">
+                    <LoadingSpinner Size="large" Message="Loading products..." />
+                </div>
+            }
+            else if (filteredProducts.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Product Name</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Category</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Unit Price</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Stock</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var product in filteredProducts)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(filteredProducts.IndexOf(product) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e; font-weight: 500;">@product.ProductName</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #e0e7ff; color: #3730a3;">@product.Category</span>
+                                </td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1a1a2e;">@($"PHP {product.UnitPrice:N2}")</td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1a1a2e;">@product.StockQuantity</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(product.StockQuantity == 0 ? "background: #fee2e2; color: #991b1b;" : product.StockQuantity < 5 ? "background: #fef3c7; color: #92400e;" : "background: #d1fae5; color: #065f46;");">@(product.StockQuantity == 0 ? "Out of Stock" : product.StockQuantity < 5 ? "Low Stock" : "In Stock")</span>
+                                </td>
+                                <td style="padding: 12px 16px; text-align: center;">
+                                    @if (StateService.CurrentUser?.Role == "FinanceAdmin" || 
+                                         StateService.CurrentUser?.Role == "SuperAdmin")
+                                    {
+                                        <button @onclick="@(() => EditProduct(product))" style="padding: 4px 8px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Edit</button>
+                                    }
+                                    <button @onclick="@(() => ShowMovementModal(product))" style="padding: 4px 8px; background: #0f2d52; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">Movement</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="📦" Title="No products found" Description="Add products to start managing your inventory" />
+            }
+        </div>
+    </div>
+    <Toast @ref="toast" />
+}
+
+<!-- Add/Edit Product Modal -->
+@if (showAddModal || showEditModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">@(showEditModal ? "Edit Product" : "Add Product")</h2>
+            <EditForm Model="@productModel" OnValidSubmit="@SaveProduct">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Product Name</label>
+                    <InputText @bind-Value="productModel.ProductName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => productModel.ProductName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Category</label>
+                    <InputSelect @bind-Value="productModel.Category" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="">Select Category</option>
+                        <option value="Noodles & Instant Food">Noodles & Instant Food</option>
+                        <option value="Beverages">Beverages</option>
+                        <option value="Bread & Bakery">Bread & Bakery</option>
+                        <option value="Condiments & Seasoning">Condiments & Seasoning</option>
+                        <option value="Household & Cleaning">Household & Cleaning</option>
+                        <option value="Snacks & Candy">Snacks & Candy</option>
+                        <option value="Dairy & Eggs">Dairy & Eggs</option>
+                    </InputSelect>
+                    <ValidationMessage For="() => productModel.Category" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Unit Price (PHP)</label>
+                    <InputNumber @bind-Value="productModel.UnitPrice" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => productModel.UnitPrice" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Stock Quantity</label>
+                    <InputNumber @bind-Value="productModel.StockQuantity" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => productModel.StockQuantity" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save</button>
+                    <button type="button" @onclick="@CloseModal" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<!-- Movement Modal -->
+@if (showMovementModal && selectedProduct != null)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 600px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <h2 style="margin: 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Product Movement: @selectedProduct.ProductName</h2>
+                <button @onclick="@CloseModal" style="background: none; border: none; font-size: 20px; cursor: pointer; color: #6b7280;">&times;</button>
+            </div>
+
+            <!-- Tabs -->
+            <div style="display: flex; border-bottom: 1px solid #e5e7eb; margin-bottom: 20px;">
+                <button @onclick='@(() => SetTab("add"))' style='padding: 10px 20px; border: none; background: none; font-size: 14px; font-weight: 500; cursor: pointer; border-bottom: 2px solid @(activeTab == "add" ? "#0f2d52" : "transparent"); color: @(activeTab == "add" ? "#0f2d52" : "#6b7280");'>Add Movement</button>
+                <button @onclick='@(() => SetTab("history"))' style='padding: 10px 20px; border: none; background: none; font-size: 14px; font-weight: 500; cursor: pointer; border-bottom: 2px solid @(activeTab == "history" ? "#0f2d52" : "transparent"); color: @(activeTab == "history" ? "#0f2d52" : "#6b7280");'>Movement History</button>
+            </div>
+
+            @if (activeTab == "add")
+            {
+                <div style="margin-bottom: 16px; padding: 12px; background: #f8f9fa; border-radius: 6px; display: flex; justify-content: space-between;">
+                    <div>
+                        <div style="font-size: 12px; color: #6b7280; margin-bottom: 4px;">Current Stock</div>
+                        <div style="font-size: 18px; font-weight: 600; color: #0f2d52;">@selectedProduct.StockQuantity</div>
+                    </div>
+                    <div style="text-align: right;">
+                        <div style="font-size: 12px; color: #6b7280; margin-bottom: 4px;">New Stock (Preview)</div>
+                        <div style="font-size: 18px; font-weight: 600; color: #1d9e75;">@CalculatedNewStock</div>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(movementError))
+                {
+                    <div style="background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 16px;">
+                        @movementError
+                    </div>
+                }
+
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Movement Type</label>
+                    <select @bind="movementType" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="Stock In">Stock In (+)</option>
+                        <option value="Stock Out">Stock Out (-)</option>
+                        <option value="Adjustment">Adjustment (Set)</option>
+                    </select>
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Quantity</label>
+                    <input type="number" min="1" @bind="movementQuantity" placeholder="Enter quantity" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Reason (Optional)</label>
+                    <input type="text" @bind="movementReason" placeholder="Why is this stock moving?" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button @onclick="@SaveMovement" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save Movement</button>
+                    <button @onclick="@CloseModal" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 8px; text-align: left; color: #6b7280;">Date</th>
+                            <th style="padding: 8px; text-align: left; color: #6b7280;">Type</th>
+                            <th style="padding: 8px; text-align: right; color: #6b7280;">Qty</th>
+                            <th style="padding: 8px; text-align: right; color: #6b7280;">Prev &rarr; New</th>
+                            <th style="padding: 8px; text-align: left; color: #6b7280;">Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (productMovements.Any())
+                        {
+                            @foreach (var move in productMovements)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0;">
+                                    <td style="padding: 8px;">@move.MovedAt.ToLocalTime().ToString("MMM dd, HH:mm")</td>
+                                    <td style="padding: 8px;">
+                                        <span style="font-weight: 500; color: @(move.MovementType == "Stock In" ? "#1d9e75" : move.MovementType == "Stock Out" ? "#e53e3e" : "#f59e0b")">@move.MovementType</span>
+                                    </td>
+                                    <td style="padding: 8px; text-align: right; font-weight: 600;">@move.Quantity</td>
+                                    <td style="padding: 8px; text-align: right;">@move.PreviousStock &rarr; @move.NewStock</td>
+                                    <td style="padding: 8px; color: #6b7280;">@(string.IsNullOrEmpty(move.Reason) ? "-" : move.Reason)</td>
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            <tr>
+                                <td colspan="5" style="padding: 20px; text-align: center; color: #6b7280;">No movement history found.</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<Product> products = new();
+    private List<Product> filteredProducts = new();
+    private string searchQuery = string.Empty;
+    private string categoryFilter = string.Empty;
+    private string stockFilter = string.Empty;
+    private int totalProducts = 0;
+    private int lowStockCount = 0;
+    private int outOfStockCount = 0;
+    private decimal inventoryValue = 0;
+    private bool showAddModal = false;
+    private bool showEditModal = false;
+    private bool showMovementModal = false;
+    private Product? selectedProduct;
+    private Product? editingProduct;
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role == "SuperAdmin" ||
+         StateService.CurrentUser?.Role == "Manager" ||
+         HasActiveFinanceAdminPlan("Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in as SuperAdmin or FinanceAdmin with Enterprise plan to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser.Store.SubscriptionPlan);
+    }
+
+    private ProductFormModel productModel = new();
+    
+    private string activeTab = "add";
+    private List<ProductMovement> productMovements = new();
+    private string movementType = "Stock In";
+    private int? movementQuantity = null;
+    private string movementReason = "";
+    private string movementError = "";
+
+    private int CalculatedNewStock => movementType switch
+    {
+        "Stock In" => (selectedProduct?.StockQuantity ?? 0) + (movementQuantity ?? 0),
+        "Stock Out" => (selectedProduct?.StockQuantity ?? 0) - (movementQuantity ?? 0),
+        "Adjustment" => (movementQuantity ?? 0),
+        _ => selectedProduct?.StockQuantity ?? 0
+    };
+
+    private class ProductFormModel
+    {
+        [Required(ErrorMessage = "Product Name is required")]
+        public string ProductName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Category is required")]
+        public string Category { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Unit Price is required")]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Price must be greater than 0")]
+        public decimal UnitPrice { get; set; }
+
+        [Required(ErrorMessage = "Stock Quantity is required")]
+        [Range(0, int.MaxValue, ErrorMessage = "Stock must be 0 or greater")]
+        public int StockQuantity { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            if (storeId == null) return;
+            products = await DbContext.Products
+                .Where(p => p.StoreId == storeId.Value)
+                .OrderBy(p => p.Category)
+                .ThenBy(p => p.ProductName)
+                .ToListAsync();
+
+            totalProducts = products.Count;
+            lowStockCount = products.Count(p => p.StockQuantity > 0 && p.StockQuantity < 5);
+            outOfStockCount = products.Count(p => p.StockQuantity == 0);
+            inventoryValue = products.Sum(p => p.StockQuantity * p.UnitPrice);
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading products: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        var query = products.AsQueryable();
+
+        if (!string.IsNullOrEmpty(searchQuery))
+        {
+            query = query.Where(p =>
+                p.ProductName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(categoryFilter))
+        {
+            query = query.Where(p => p.Category == categoryFilter);
+        }
+
+        if (!string.IsNullOrEmpty(stockFilter))
+        {
+            query = stockFilter switch
+            {
+                "low" => query.Where(p => p.StockQuantity > 0 && p.StockQuantity < 5),
+                "out" => query.Where(p => p.StockQuantity == 0),
+                "in" => query.Where(p => p.StockQuantity >= 5),
+                _ => query
+            };
+        }
+
+        filteredProducts = query.ToList();
+    }
+
+    private async Task SaveProduct()
+    {
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+
+            if (showEditModal && editingProduct != null)
+            {
+                editingProduct.ProductName = productModel.ProductName;
+                editingProduct.Category = productModel.Category;
+                editingProduct.UnitPrice = productModel.UnitPrice;
+                editingProduct.StockQuantity = productModel.StockQuantity;
+                editingProduct.UpdatedAt = DateTime.UtcNow;
+                DbContext.Products.Update(editingProduct);
+            }
+            else
+            {
+                var newProduct = new Product
+                {
+                    StoreId = storeId ?? 0,
+                    ProductName = productModel.ProductName,
+                    Category = productModel.Category,
+                    UnitPrice = productModel.UnitPrice,
+                    StockQuantity = productModel.StockQuantity,
+                    CreatedAt = DateTime.UtcNow
+                };
+                DbContext.Products.Add(newProduct);
+            }
+
+            await DbContext.SaveChangesAsync();
+            CloseModal();
+            await LoadData();
+            toast?.ShowToast("Product saved successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error saving product: {ex.Message}", "error");
+        }
+    }
+
+    private void EditProduct(Product product)
+    {
+        editingProduct = product;
+        productModel = new ProductFormModel
+        {
+            ProductName = product.ProductName,
+            Category = product.Category,
+            UnitPrice = product.UnitPrice,
+            StockQuantity = product.StockQuantity
+        };
+        showEditModal = true;
+    }
+
+    private async Task ShowMovementModal(Product product)
+    {
+        try
+        {
+            if (product == null) return;
+            if (StateService.CurrentUser == null) return;
+
+            selectedProduct = product;
+            showMovementModal = true;
+            SetTab("add");
+            movementType = "Stock In";
+            movementQuantity = null;
+            movementReason = "";
+            movementError = "";
+            
+            await LoadProductMovements(product.ProductId);
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error opening movement: {ex.Message}", "error");
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        activeTab = tab;
+    }
+
+    private async Task LoadProductMovements(int productId)
+    {
+        productMovements = await DbContext.ProductMovements
+            .Include(m => m.MovedByUser)
+            .Where(m => m.ProductId == productId)
+            .OrderByDescending(m => m.MovedAt)
+            .ToListAsync();
+    }
+
+    private async Task SaveMovement()
+    {
+        try
+        {
+            if (StateService.CurrentUser == null) return;
+            
+            movementError = "";
+            if (selectedProduct == null) return;
+            
+            if (movementQuantity == null || movementQuantity <= 0)
+            {
+                movementError = "Quantity must be positive.";
+                return;
+            }
+
+            if (movementType == "Stock Out" && movementQuantity > selectedProduct.StockQuantity)
+            {
+                movementError = "Cannot stock out more than current stock.";
+                return;
+            }
+
+            var dbProduct = await DbContext.Products.FindAsync(selectedProduct.ProductId);
+            if (dbProduct == null)
+            {
+                movementError = "Product not found in database.";
+                return;
+            }
+
+            var previousStock = dbProduct.StockQuantity;
+            var newStock = movementType switch
+            {
+                "Stock In" => previousStock + movementQuantity.Value,
+                "Stock Out" => previousStock - movementQuantity.Value,
+                "Adjustment" => movementQuantity.Value,
+                _ => previousStock
+            };
+
+            var movement = new ProductMovement
+            {
+                ProductId = dbProduct.ProductId,
+                StoreId = dbProduct.StoreId,
+                MovementType = movementType,
+                Quantity = movementQuantity.Value,
+                PreviousStock = previousStock,
+                NewStock = newStock,
+                Reason = movementReason,
+                MovedBy = StateService.CurrentUser.UserId,
+                MovedAt = DateTime.UtcNow
+            };
+
+            DbContext.ProductMovements.Add(movement);
+
+            dbProduct.StockQuantity = newStock;
+            dbProduct.UpdatedAt = DateTime.UtcNow;
+            DbContext.Products.Update(dbProduct);
+
+            await DbContext.SaveChangesAsync();
+
+            toast?.ShowToast("Movement saved successfully", "success");
+            
+            await LoadProductMovements(dbProduct.ProductId);
+            
+            movementQuantity = null;
+            movementReason = "";
+            
+            // Close modal BEFORE LoadData
+            showMovementModal = false;
+            selectedProduct = null;
+            
+            await LoadData();
+            
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error: {ex.Message}", "error");
+        }
+    }
+
+    private void CloseModal()
+    {
+        showAddModal = false;
+        showEditModal = false;
+        showMovementModal = false;
+        selectedProduct = null;
+        editingProduct = null;
+        productModel = new ProductFormModel();
+    }
+}

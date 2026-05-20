@@ -1,0 +1,600 @@
+@page "/accounts-payable"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@inject ExportService ExportService
+@using LedgerSync.Components.Shared
+@using LedgerSync.Data.Models
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Accounts Payable</h1>
+            <div style="display: flex; gap: 12px;">
+                <button @onclick="ExportToExcel" style="padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Export Excel</button>
+                <button @onclick="@(() => showAddModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add Payable</button>
+            </div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #f59e0b;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Total Outstanding</div>
+                <div style="font-size: 24px; font-weight: 700; color: #f59e0b;">@($"PHP {totalOutstanding:N2}")</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #dc2626;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Total Overdue</div>
+                <div style="font-size: 24px; font-weight: 700; color: #dc2626;">@($"PHP {totalOverdue:N2}")</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #1d9e75;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Paid This Month</div>
+                <div style="font-size: 24px; font-weight: 700; color: #1d9e75;">@($"PHP {totalPaidThisMonth:N2}")</div>
+            </div>
+            <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Pending</div>
+                <div style="font-size: 24px; font-weight: 700; color: #0f2d52;">@pendingCount</div>
+            </div>
+        </div>
+
+        <!-- Payables Table -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            @if (isLoading)
+            {
+                <div style="padding: 40px; text-align: center;">
+                    <LoadingSpinner Size="large" Message="Loading payables..." />
+                </div>
+            }
+            else if (payables.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Supplier</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Invoice #</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Due Date</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Total</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Paid</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Balance</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Aging</th>
+                            <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var payable in payables)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(payables.IndexOf(payable) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@payable.SupplierName</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@payable.Description</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@payable.DueDate.ToString("MMM dd, yyyy")</td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1a1a2e;">@($"PHP {payable.TotalAmount:N2}")</td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1d9e75;">@($"PHP {payable.AmountPaid:N2}")</td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; font-weight: 600; color: #f59e0b;">@($"PHP {(payable.TotalAmount - payable.AmountPaid):N2}")</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(payable.Status == "Paid" ? "background: #d1fae5; color: #065f46;" : payable.Status == "Partial" ? "background: #fef3c7; color: #92400e;" : "background: #fee2e2; color: #991b1b;");">@payable.Status</span>
+                                </td>
+                                <td style="padding: 12px 16px;">
+                                    @if (payable.Status != "Paid" && payable.DueDate.Date < DateTime.Today)
+                                    {
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #fee2e2; color: #991b1b;">Overdue</span>
+                                    }
+                                    else if (payable.Status != "Paid" && payable.DueDate.Date <= DateTime.Today.AddDays(7))
+                                    {
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #fef3c7; color: #92400e;">Due Soon</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #d1fae5; color: #065f46;">On Track</span>
+                                    }
+                                </td>
+                                <td style="padding: 12px 16px; text-align: center;">
+                                    <button @onclick="@(() => ViewPayments(payable))" style="padding: 4px 8px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Payments</button>
+                                    @if (payable.Status != "Paid")
+                                    {
+                                        <button @onclick="@(() => ShowPaymentModal(payable))" style="padding: 4px 8px; background: #1d9e75; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Pay</button>
+                                        <button @onclick="@(() => ShowEditModal(payable))" style="padding: 4px 8px; background: #f59e0b; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Edit</button>
+                                    }
+                                    @if (payable.Status == "Pending")
+                                    {
+                                        <button @onclick="@(() => ShowDeleteConfirm(payable))" style="padding: 4px 8px; background: #dc2626; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">Delete</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="📋" Title="No accounts payable found" Description="Add payables to track your supplier payments" />
+            }
+        </div>
+    </div>
+    <Toast @ref="toast" />
+}
+
+<!-- Add Payable Modal -->
+@if (showAddModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Add Accounts Payable</h2>
+            <EditForm Model="@payableModel" OnValidSubmit="@AddPayable">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Supplier Name</label>
+                    <InputText @bind-Value="payableModel.SupplierName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => payableModel.SupplierName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Description</label>
+                    <InputTextArea @bind-Value="payableModel.Description" rows="2" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Due Date</label>
+                    <InputDate @bind-Value="payableModel.DueDate" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => payableModel.DueDate" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Total Amount (PHP)</label>
+                    <InputNumber @bind-Value="payableModel.TotalAmount" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => payableModel.TotalAmount" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save</button>
+                    <button type="button" @onclick="@(() => showAddModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<!-- Edit Payable Modal -->
+@if (showEditModal && editingPayable != null)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Edit Accounts Payable</h2>
+            <EditForm Model="@editPayableModel" OnValidSubmit="@SaveEditPayable">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Supplier Name</label>
+                    <InputText @bind-Value="editPayableModel.SupplierName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => editPayableModel.SupplierName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Description</label>
+                    <InputTextArea @bind-Value="editPayableModel.Description" rows="2" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Due Date</label>
+                    <InputDate @bind-Value="editPayableModel.DueDate" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => editPayableModel.DueDate" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Total Amount (PHP)</label>
+                    <InputNumber @bind-Value="editPayableModel.TotalAmount" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => editPayableModel.TotalAmount" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save Changes</button>
+                    <button type="button" @onclick="@(() => showEditModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirm Modal -->
+@if (showDeleteConfirmModal && deletingPayable != null)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Delete Payable</h2>
+            <p style="margin: 0 0 24px 0; color: #374151; font-size: 14px;">Are you sure you want to delete the payable for <strong>@deletingPayable.SupplierName</strong>? This action cannot be undone.</p>
+            <div style="display: flex; gap: 12px;">
+                <button @onclick="@DeletePayable" style="flex: 1; padding: 10px 20px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Delete</button>
+                <button @onclick="@(() => showDeleteConfirmModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Payment Modal -->
+@if (showPaymentModal && selectedPayable != null)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Record Payment</h2>
+            <div style="margin-bottom: 16px; padding: 12px; background: #f8f9fa; border-radius: 6px;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Supplier: @selectedPayable.SupplierName</div>
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total: @($"PHP {selectedPayable.TotalAmount:N2}")</div>
+                <div style="font-size: 13px; color: #6b7280;">Balance: @($"PHP {(selectedPayable.TotalAmount - selectedPayable.AmountPaid):N2}")</div>
+            </div>
+            <EditForm Model="@paymentModel" OnValidSubmit="@RecordPayment">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Payment Amount (PHP)</label>
+                    <InputNumber @bind-Value="paymentModel.AmountPaid" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => paymentModel.AmountPaid" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Notes</label>
+                    <InputTextArea @bind-Value="paymentModel.Notes" rows="2" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Record</button>
+                    <button type="button" @onclick="@(() => showPaymentModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<!-- Payment History Modal -->
+@if (showPaymentsModal && selectedPayable != null)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 600px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); max-height: 80vh; overflow-y: auto;">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Payment History</h2>
+            <div style="margin-bottom: 16px; padding: 12px; background: #f8f9fa; border-radius: 6px;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Supplier: @selectedPayable.SupplierName</div>
+                <div style="font-size: 13px; color: #6b7280;">Total: @($"PHP {selectedPayable.TotalAmount:N2}")</div>
+            </div>
+            @if (paymentHistory.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 10px 12px; text-align: left; font-size: 12px; font-weight: 600; color: #6b7280;">Date</th>
+                            <th style="padding: 10px 12px; text-align: right; font-size: 12px; font-weight: 600; color: #6b7280;">Amount Paid</th>
+                            <th style="padding: 10px 12px; text-align: right; font-size: 12px; font-weight: 600; color: #6b7280;">Balance</th>
+                            <th style="padding: 10px 12px; text-align: left; font-size: 12px; font-weight: 600; color: #6b7280;">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var payment in paymentHistory)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0;">
+                                <td style="padding: 10px 12px; font-size: 13px; color: #6b7280;">@payment.PaymentDate.ToString("MMM dd, yyyy")</td>
+                                <td style="padding: 10px 12px; text-align: right; font-size: 13px; color: #1d9e75;">@($"PHP {payment.AmountPaid:N2}")</td>
+                                <td style="padding: 10px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #f59e0b;">@($"PHP {paymentRunningBalances[payment.PaymentId]:N2}")</td>
+                                <td style="padding: 10px 12px; font-size: 13px; color: #1a1a2e;">@payment.Notes</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div style="padding: 20px; text-align: center; color: #6b7280;">
+                    <p>No payments recorded yet.</p>
+                </div>
+            }
+            <button @onclick="@(() => showPaymentsModal = false)" style="width: 100%; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; margin-top: 16px;">Close</button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<AccountsPayable> payables = new();
+    private List<PayablePayment> paymentHistory = new();
+    private Dictionary<int, decimal> paymentRunningBalances = new();
+    private decimal totalOutstanding = 0;
+    private decimal totalPaid = 0;
+    private int pendingCount = 0;
+    private decimal totalOverdue = 0;
+    private decimal totalPaidThisMonth = 0;
+    
+    private bool showAddModal = false;
+    private bool showEditModal = false;
+    private bool showDeleteConfirmModal = false;
+    private bool showPaymentModal = false;
+    private bool showPaymentsModal = false;
+    
+    private AccountsPayable? selectedPayable;
+    private AccountsPayable? editingPayable;
+    private AccountsPayable? deletingPayable;
+    
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role == "SuperAdmin" ||
+         HasActiveFinanceAdminPlan("Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in as SuperAdmin or FinanceAdmin with Enterprise plan to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser.Store.SubscriptionPlan);
+    }
+
+    private PayableFormModel payableModel = new();
+    private PayableFormModel editPayableModel = new();
+    private PaymentFormModel paymentModel = new();
+
+    private class PayableFormModel
+    {
+        [Required(ErrorMessage = "Supplier Name is required")]
+        public string SupplierName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Description is required")]
+        public string Description { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Due Date is required")]
+        public DateTime DueDate { get; set; } = DateTime.Today.AddDays(30);
+
+        [Required(ErrorMessage = "Total Amount is required")]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than 0")]
+        public decimal TotalAmount { get; set; }
+    }
+
+    private class PaymentFormModel
+    {
+        [Required(ErrorMessage = "Payment Amount is required")]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than 0")]
+        public decimal AmountPaid { get; set; }
+
+        public string Notes { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            payables = await DbContext.AccountsPayables
+                .Where(ap => ap.StoreId == storeId)
+                .OrderByDescending(ap => ap.DueDate)
+                .ToListAsync();
+
+            totalOutstanding = payables.Where(ap => ap.Status != "Paid").Sum(ap => ap.TotalAmount - ap.AmountPaid);
+            totalPaid = payables.Sum(ap => ap.AmountPaid);
+            pendingCount = payables.Count(ap => ap.Status != "Paid");
+
+            totalOverdue = payables.Where(ap => ap.DueDate.Date < DateTime.Today && ap.Status != "Paid")
+                .Sum(ap => ap.TotalAmount - ap.AmountPaid);
+
+            var thisMonthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            totalPaidThisMonth = await DbContext.PayablePayments
+                .Include(pp => pp.AccountsPayable)
+                .Where(pp => pp.AccountsPayable.StoreId == storeId && pp.PaymentDate >= thisMonthStart)
+                .SumAsync(pp => pp.AmountPaid);
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading accounts payable: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task AddPayable()
+    {
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+
+            var newPayable = new AccountsPayable
+            {
+                StoreId = storeId ?? 0,
+                SupplierName = payableModel.SupplierName,
+                Description = payableModel.Description,
+                DueDate = payableModel.DueDate,
+                TotalAmount = payableModel.TotalAmount,
+                AmountPaid = 0,
+                Status = "Pending",
+                CreatedAt = DateTime.UtcNow
+            };
+
+            DbContext.AccountsPayables.Add(newPayable);
+            await DbContext.SaveChangesAsync();
+
+            showAddModal = false;
+            payableModel = new PayableFormModel();
+
+            await LoadData();
+            toast?.ShowToast("Payable added successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error adding payable: {ex.Message}", "error");
+        }
+    }
+
+    private void ShowEditModal(AccountsPayable payable)
+    {
+        editingPayable = payable;
+        editPayableModel = new PayableFormModel
+        {
+            SupplierName = payable.SupplierName,
+            Description = payable.Description,
+            DueDate = payable.DueDate,
+            TotalAmount = payable.TotalAmount
+        };
+        showEditModal = true;
+    }
+
+    private async Task SaveEditPayable()
+    {
+        try
+        {
+            if (editingPayable == null) return;
+
+            var payable = await DbContext.AccountsPayables.FindAsync(editingPayable.PayableId);
+            if (payable == null) return;
+
+            payable.SupplierName = editPayableModel.SupplierName;
+            payable.Description = editPayableModel.Description;
+            payable.DueDate = editPayableModel.DueDate;
+            payable.TotalAmount = editPayableModel.TotalAmount;
+            
+            // Re-evaluate status based on new TotalAmount
+            if (payable.AmountPaid >= payable.TotalAmount)
+            {
+                payable.Status = "Paid";
+            }
+            else if (payable.AmountPaid > 0)
+            {
+                payable.Status = "Partial";
+            }
+            else
+            {
+                payable.Status = "Pending";
+            }
+
+            DbContext.AccountsPayables.Update(payable);
+            await DbContext.SaveChangesAsync();
+
+            showEditModal = false;
+            editingPayable = null;
+
+            await LoadData();
+            toast?.ShowToast("Payable updated successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error updating payable: {ex.Message}", "error");
+        }
+    }
+
+    private void ShowDeleteConfirm(AccountsPayable payable)
+    {
+        deletingPayable = payable;
+        showDeleteConfirmModal = true;
+    }
+
+    private async Task DeletePayable()
+    {
+        try
+        {
+            if (deletingPayable == null) return;
+
+            var payable = await DbContext.AccountsPayables.FindAsync(deletingPayable.PayableId);
+            if (payable != null && payable.Status == "Pending")
+            {
+                DbContext.AccountsPayables.Remove(payable);
+                await DbContext.SaveChangesAsync();
+                
+                showDeleteConfirmModal = false;
+                deletingPayable = null;
+
+                await LoadData();
+                toast?.ShowToast("Payable deleted successfully", "success");
+            }
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error deleting payable: {ex.Message}", "error");
+        }
+    }
+
+    private void ShowPaymentModal(AccountsPayable payable)
+    {
+        selectedPayable = payable;
+        paymentModel = new PaymentFormModel();
+        showPaymentModal = true;
+    }
+
+    private async Task RecordPayment()
+    {
+        try
+        {
+            if (selectedPayable == null) return;
+
+            var newPayment = new PayablePayment
+            {
+                PayableId = selectedPayable.PayableId,
+                PaymentDate = DateTime.UtcNow,
+                AmountPaid = paymentModel.AmountPaid,
+                Notes = paymentModel.Notes
+            };
+
+            DbContext.PayablePayments.Add(newPayment);
+
+            selectedPayable.AmountPaid += paymentModel.AmountPaid;
+            if (selectedPayable.AmountPaid >= selectedPayable.TotalAmount)
+            {
+                selectedPayable.Status = "Paid";
+            }
+            else
+            {
+                selectedPayable.Status = "Partial";
+            }
+
+            DbContext.AccountsPayables.Update(selectedPayable);
+            await DbContext.SaveChangesAsync();
+
+            showPaymentModal = false;
+            selectedPayable = null;
+            paymentModel = new PaymentFormModel();
+
+            await LoadData();
+            toast?.ShowToast("Payment recorded successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error recording payment: {ex.Message}", "error");
+        }
+    }
+
+    private async Task ViewPayments(AccountsPayable payable)
+    {
+        selectedPayable = payable;
+        
+        var payments = await DbContext.PayablePayments
+            .Where(pp => pp.PayableId == payable.PayableId)
+            .OrderBy(pp => pp.PaymentDate) // Ascending first for calculation
+            .ToListAsync();
+            
+        decimal balance = payable.TotalAmount;
+        paymentRunningBalances.Clear();
+        foreach (var p in payments)
+        {
+            balance -= p.AmountPaid;
+            paymentRunningBalances[p.PaymentId] = balance;
+        }
+
+        paymentHistory = payments.OrderByDescending(pp => pp.PaymentDate).ToList(); // Descending for display
+        showPaymentsModal = true;
+    }
+
+    private async Task ExportToExcel()
+    {
+        try
+        {
+            var filePath = await ExportService.ExportAccountsPayableToExcelAsync(payables);
+            toast?.ShowToast($"Accounts Payable exported to Downloads: {Path.GetFileName(filePath)}", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Export failed: {ex.Message}", "error");
+        }
+    }
+}

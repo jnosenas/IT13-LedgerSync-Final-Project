@@ -1,0 +1,97 @@
+@page "/pending-approval"
+@layout LoginLayout
+@inject AppDbContext DbContext
+@inject StateService StateService
+@inject NavigationManager Navigation
+
+<div style="min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#0f2d52 0%,#1d4f86 100%); padding:20px;">
+    <div style="width:100%; max-width:460px; background:white; border-radius:18px; box-shadow:0 20px 60px rgba(0,0,0,0.25); padding:42px; text-align:center;">
+        <div style="width:78px; height:78px; margin:0 auto 16px; background:#0f2d52; border-radius:20px; display:flex; align-items:center; justify-content:center;">
+            <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                <path d="M3 3h18v18H3z" />
+                <path d="M8 7h8M8 12h8M8 17h5" />
+            </svg>
+        </div>
+
+        <h1 style="margin:0; color:#0f2d52; font-size:32px; font-weight:700;">LedgerSync</h1>
+        <h2 style="margin:26px 0 10px; color:#111827; font-size:24px; font-weight:700;">Your account is under review</h2>
+        <p style="margin:0 0 24px; color:#6b7280; line-height:1.55;">
+            Our admin is reviewing your payment and store details. You will have full access once approved. Please check back later.
+        </p>
+
+        <div style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:12px; padding:18px; margin-bottom:24px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:12px;">
+                <span style="color:#6b7280; font-size:14px;">Store</span>
+                <strong style="color:#111827; text-align:right;">@StoreName</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:12px;">
+                <span style="color:#6b7280; font-size:14px;">Plan</span>
+                <strong style="color:#111827; text-align:right;">@SubscriptionPlan</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:12px; align-items:center;">
+                <span style="color:#6b7280; font-size:14px;">Status</span>
+                <span style="@GetStatusBadgeStyle()">@SubscriptionStatus</span>
+            </div>
+        </div>
+
+        <button @onclick="Logout" style="width:100%; padding:14px; background:#0f2d52; color:white; border:none; border-radius:8px; font-size:16px; font-weight:600; cursor:pointer;">
+            Logout
+        </button>
+    </div>
+</div>
+
+@code {
+    private User? currentUser;
+
+    private string StoreName => currentUser?.Store?.StoreName ?? "No store assigned";
+    private string SubscriptionPlan => string.IsNullOrWhiteSpace(currentUser?.Store?.SubscriptionPlan) ? "No plan selected" : currentUser.Store.SubscriptionPlan;
+    private string SubscriptionStatus => currentUser?.Store?.SubscriptionStatus ?? "Pending";
+
+    protected override async Task OnInitializedAsync()
+    {
+        currentUser = StateService.CurrentUser;
+
+        if (currentUser?.Role != "FinanceAdmin")
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        if (currentUser.Store == null && currentUser.StoreId.HasValue)
+        {
+            currentUser = await DbContext.Users
+                .Include(u => u.Store)
+                .FirstOrDefaultAsync(u => u.UserId == currentUser.UserId);
+
+            if (currentUser != null)
+            {
+                StateService.SetUser(currentUser);
+            }
+        }
+    }
+
+    private string GetStatusBadgeStyle()
+    {
+        var background = SubscriptionStatus switch
+        {
+            "Suspended" => "#fee2e2",
+            "Pending" => "#fef3c7",
+            _ => "#e0f2fe"
+        };
+
+        var color = SubscriptionStatus switch
+        {
+            "Suspended" => "#991b1b",
+            "Pending" => "#92400e",
+            _ => "#075985"
+        };
+
+        return $"display:inline-block; padding:5px 12px; border-radius:999px; background:{background}; color:{color}; font-size:13px; font-weight:700;";
+    }
+
+    private void Logout()
+    {
+        StateService.Logout();
+        Navigation.NavigateTo("/login");
+    }
+}

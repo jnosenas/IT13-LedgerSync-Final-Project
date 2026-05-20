@@ -1,0 +1,528 @@
+@page "/pos"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@inject TransactionService TransactionService
+@using LedgerSync.Components.Shared
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else if (isLoading)
+{
+    <div style="padding: 40px; text-align: center;">
+        <p>Loading...</p>
+    </div>
+}
+else
+{
+    <div style="display: flex; gap: 20px;">
+        <!-- Product Grid -->
+        <div style="flex: 1;">
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px;">
+                <div style="padding: 16px; display: flex; gap: 16px; align-items: center;">
+                    <input type="text" placeholder="Search products..." @bind="searchQuery" @oninput="FilterProducts" style="flex: 1; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                </div>
+            </div>
+
+            <!-- Category Tabs -->
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; padding: 16px;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button @onclick="@(() => SetCategory(""))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">All</button>
+                    <button @onclick="@(() => SetCategory("Noodles & Instant Food"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Noodles & Instant Food" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🍜 Noodles</button>
+                    <button @onclick="@(() => SetCategory("Beverages"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Beverages" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🥤 Beverages</button>
+                    <button @onclick="@(() => SetCategory("Bread & Bakery"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Bread & Bakery" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🍞 Bread</button>
+                    <button @onclick="@(() => SetCategory("Condiments & Seasoning"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Condiments & Seasoning" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🧂 Condiments</button>
+                    <button @onclick="@(() => SetCategory("Household & Cleaning"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Household & Cleaning" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🧹 Household</button>
+                    <button @onclick="@(() => SetCategory("Snacks & Candy"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Snacks & Candy" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🍬 Snacks</button>
+                    <button @onclick="@(() => SetCategory("Dairy & Eggs"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(selectedCategory == "Dairy & Eggs" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #6b7280;");">🥚 Dairy</button>
+                </div>
+            </div>
+
+            <!-- Product Grid -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px;">
+                @foreach (var product in filteredProducts)
+                {
+                    <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 16px; cursor: pointer; transition: transform 0.2s; border: 2px solid @(product.StockQuantity == 0 ? "#e53e3e" : product.StockQuantity < 5 ? "#f59e0b" : "transparent");" @onclick="@(() => AddToCart(product))">
+                        <div style="font-size: 13px; font-weight: 600; color: #0f2d52; margin-bottom: 8px; min-height: 36px;">@product.ProductName</div>
+                        <div style="font-size: 18px; font-weight: 700; color: #1a1a2e; margin-bottom: 8px;">@($"PHP {product.UnitPrice:N2}")</div>
+                        <div style="font-size: 12px; color: #6b7280;">Stock: @product.StockQuantity</div>
+                        @if (product.StockQuantity == 0)
+                        {
+                            <div style="margin-top: 8px; padding: 4px 8px; background: #fee2e2; color: #991b1b; border-radius: 4px; font-size: 11px; font-weight: 500; text-align: center;">Out of Stock</div>
+                        }
+                        else if (product.StockQuantity < 5)
+                        {
+                            <div style="margin-top: 8px; padding: 4px 8px; background: #fef3c7; color: #92400e; border-radius: 4px; font-size: 11px; font-weight: 500; text-align: center;">Low Stock</div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Cart Panel -->
+        <div style="width: 350px; background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column; height: calc(100vh - 120px);">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Shopping Cart</h2>
+            </div>
+
+            <!-- Customer Lookup -->
+            <div style="padding: 16px; border-bottom: 1px solid #e5e7eb;">
+                <div style="font-size: 12px; font-weight: 600; color: #4fa3e0; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                    <span>🎁</span>
+                    <span>Link customer for loyalty points (optional)</span>
+                </div>
+                <input type="text" placeholder="Search customer by name or email..." @bind="customerSearch" @oninput="SearchCustomer" style="width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                @if (selectedCustomer != null)
+                {
+                    <div style="margin-top: 8px; padding: 8px 12px; background: #d1fae5; color: #065f46; border-radius: 6px; font-size: 13px; display: flex; justify-content: space-between; align-items: center;">
+                        <span>@selectedCustomer.FullName (@selectedCustomer.LoyaltyPoints pts)</span>
+                        <button @onclick="@(() => selectedCustomer = null)" style="background: none; border: none; color: #065f46; cursor: pointer; font-size: 16px;">×</button>
+                    </div>
+                }
+                @if (customerResults.Any() && selectedCustomer == null)
+                {
+                    <div style="margin-top: 8px; background: white; border: 1px solid #d1d5db; border-radius: 6px; max-height: 150px; overflow-y: auto;">
+                        @foreach (var customer in customerResults)
+                        {
+                            <div style="padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #f0f0f0; font-size: 13px;" @onclick="@(() => SelectCustomer(customer))">
+                                @customer.FullName (@customer.Email)
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Cart Items -->
+            <div style="flex: 1; overflow-y: auto; padding: 16px;">
+                @if (cartItems.Any())
+                {
+                    @foreach (var item in cartItems)
+                    {
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #f8f9fa; border-radius: 6px; margin-bottom: 8px;">
+                            <div style="flex: 1;">
+                                <div style="font-size: 13px; font-weight: 500; color: #1a1a2e;">@item.ProductName</div>
+                                <div style="font-size: 12px; color: #6b7280;">@($"PHP {item.UnitPrice:N2}")</div>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <button @onclick="@(() => UpdateQuantity(item, -1))" style="width: 28px; height: 28px; background: #e5e7eb; border: none; border-radius: 4px; font-size: 16px; cursor: pointer;">-</button>
+                                <span style="font-size: 14px; font-weight: 600; min-width: 24px; text-align: center;">@item.Quantity</span>
+                                <button @onclick="@(() => UpdateQuantity(item, 1))" style="width: 28px; height: 28px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 16px; cursor: pointer;">+</button>
+                            </div>
+                            <div style="font-size: 14px; font-weight: 600; color: #1a1a2e; min-width: 60px; text-align: right;">@($"PHP {item.Subtotal:N2}")</div>
+                            <button @onclick="@(() => RemoveFromCart(item))" style="background: none; border: none; color: #dc2626; cursor: pointer; font-size: 16px; margin-left: 8px;">×</button>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div style="text-align: center; color: #6b7280; padding: 40px 20px;">
+                        <p>Cart is empty</p>
+                    </div>
+                }
+            </div>
+
+            <!-- Cart Summary -->
+            <div style="padding: 20px; border-top: 1px solid #e5e7eb;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; color: #6b7280;">
+                    <span>Subtotal</span>
+                    <span>@($"PHP {cartTotal:N2}")</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 16px; font-size: 18px; font-weight: 700; color: #0f2d52;">
+                    <span>Total</span>
+                    <span>@($"PHP {cartTotal:N2}")</span>
+                </div>
+
+                <!-- Payment Method -->
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: #374151;">Payment Method</label>
+                    <select @bind="paymentMethod" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="Cash">Cash</option>
+                        <option value="GCash">GCash</option>
+                        <option value="Maya">Maya</option>
+                    </select>
+                </div>
+
+                <!-- Amount Tendered -->
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: #374151;">Amount Tendered</label>
+                    <input type="number" @bind="AmountTendered" @bind:event="oninput" placeholder="Enter amount" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <div style="margin-top: 8px; font-size: 14px; color: @(CalculatedChange >= 0 ? "#6b7280" : "#dc2626"); font-weight: @(CalculatedChange >= 0 ? "normal" : "600");">
+                        Change: PHP @CalculatedChange.ToString("N2")
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(posErrorMessage))
+                {
+                    <div style="margin-bottom: 12px; padding: 10px 12px; background: #fee2e2; color: #dc2626; border-radius: 6px; font-size: 13px;">
+                        @posErrorMessage
+                    </div>
+                }
+                <button @onclick="@FinalizeTransaction" disabled="@(!cartItems.Any() || (paymentMethod == "Cash" && (!AmountTendered.HasValue || AmountTendered.Value < cartTotal)))" style="width: 100%; padding: 12px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;">
+                    Finalize Transaction
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Toast Component -->
+<Toast @ref="toast" />
+
+<!-- Receipt Modal -->
+@if (showReceiptModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <div style="text-align: center; margin-bottom: 20px;">
+                <svg width="36" height="36" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-bottom: 8px;">
+                    <rect x="4" y="4" width="18" height="24" rx="3" fill="#0f2d52" opacity="0.1"/>
+                    <rect x="4" y="4" width="18" height="24" rx="3" stroke="#0f2d52" stroke-width="1.5"/>
+                    <line x1="8" y1="10" x2="18" y2="10" stroke="#0f2d52" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="8" y1="14" x2="18" y2="14" stroke="#0f2d52" stroke-width="1.5" stroke-linecap="round"/>
+                    <line x1="8" y1="18" x2="14" y2="18" stroke="#0f2d52" stroke-width="1.5" stroke-linecap="round"/>
+                    <path d="M22 20 C26 20 28 22 28 24 C28 26 26 28 22 28" stroke="#4fa3e0" stroke-width="2" fill="none" stroke-linecap="round"/>
+                    <polyline points="20,26 22,28 20,30" stroke="#4fa3e0" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <div style="margin-top: 8px;">
+                    <span style="color: #0f2d52; font-size: 20px; font-weight: 700;">Ledger</span><span style="color: #4fa3e0; font-size: 20px; font-weight: 700;">Sync</span>
+                </div>
+                <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">Transaction Complete</div>
+            </div>
+
+            <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid #e5e7eb;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Transaction ID: #@lastTransactionId</div>
+                <div style="font-size: 13px; color: #6b7280;">@DateTime.Now.ToString("MMM dd, yyyy HH:mm")</div>
+            </div>
+
+            @if (lastTransactionItems.Any())
+            {
+                <div style="margin-bottom: 16px;">
+                    @foreach (var item in lastTransactionItems)
+                    {
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px;">
+                            <span>@item.ProductName x@(item.Quantity)</span>
+                            <span>@($"PHP {item.Subtotal:N2}")</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div style="padding: 16px; background: #f8f9fa; border-radius: 6px; margin-bottom: 16px;">
+                <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; color: #0f2d52;">
+                    <span>Total</span>
+                    <span>@($"PHP {lastTransactionTotal:N2}")</span>
+                </div>
+            </div>
+
+            @if (receiptCustomerName != null)
+            {
+                <div style="margin-bottom: 16px; padding: 12px; background: #d1fae5; border-radius: 6px; font-size: 13px; color: #065f46;">
+                    <div>Customer: @receiptCustomerName</div>
+                    <div>Loyalty Points Earned: +@lastPointsEarned pts (1 pt per PHP 10)</div>
+                </div>
+            }
+
+            <div style="display: flex; gap: 12px;">
+                <button @onclick="@CloseReceiptModal" style="flex: 1; padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">New Sale</button>
+                <button onclick="window.print()" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Print</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<Product> products = new();
+    private List<Product> filteredProducts = new();
+    private string searchQuery = string.Empty;
+    private string selectedCategory = string.Empty;
+    private List<CartItem> cartItems = new();
+    private decimal cartTotal = 0;
+    private string paymentMethod = "Cash";
+    private decimal? AmountTendered { get; set; } = null;
+    private decimal CalculatedChange => (AmountTendered ?? 0) - cartTotal;
+    private string customerSearch = string.Empty;
+    private List<Customer> customerResults = new();
+    private Customer? selectedCustomer;
+    private bool showReceiptModal = false;
+    private int lastTransactionId = 0;
+    private List<CartItem> lastTransactionItems = new();
+    private decimal lastTransactionTotal = 0;
+    private int lastPointsEarned = 0;
+    private string? receiptCustomerName = null;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+    private Toast? toast;
+    private string? posErrorMessage;
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role != "FinanceAdmin" || HasActiveFinanceAdminPlan("Basic", "Pro", "Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser?.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser?.Store?.SubscriptionPlan ?? string.Empty);
+    }
+
+    private class CartItem
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public decimal UnitPrice { get; set; }
+        public int Quantity { get; set; }
+        public decimal Subtotal { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (StateService.CurrentUser == null) return;
+            if (StateService.CurrentUser.StoreId == null) return;
+
+            // Sync shift status into StateService so layout indicator is accurate
+            // (cashier may have navigated directly to /pos without visiting /shifts)
+            if (StateService.CurrentUser.Role == "Cashier")
+            {
+                var cashierId = StateService.CurrentUser.UserId;
+                var storeId = StateService.CurrentUser.StoreId.Value;
+                var openShift = await DbContext.Shifts
+                    .AnyAsync(s => s.CashierId == cashierId && s.StoreId == storeId && s.ClosedAt == null);
+                StateService.SetShiftStatus(openShift);
+            }
+
+            await LoadProducts();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error in POS OnInitializedAsync: {ex.Message}");
+        }
+    }
+
+    private async Task LoadProducts()
+    {
+        isLoading = true;
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            if (storeId == null)
+            {
+                products = new();
+                filteredProducts = new();
+                return;
+            }
+            products = await DbContext.Products
+                .Where(p => p.StoreId == storeId.Value && p.StockQuantity > 0)
+                .OrderBy(p => p.Category)
+                .ThenBy(p => p.ProductName)
+                .ToListAsync();
+            filteredProducts = products;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading products: {ex.Message}");
+            products = new();
+            filteredProducts = new();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void FilterProducts()
+    {
+        var query = products.AsQueryable();
+
+        if (!string.IsNullOrEmpty(searchQuery))
+        {
+            query = query.Where(p =>
+                p.ProductName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(selectedCategory))
+        {
+            query = query.Where(p => p.Category == selectedCategory);
+        }
+
+        filteredProducts = query.ToList();
+    }
+
+    private void SetCategory(string category)
+    {
+        selectedCategory = category;
+        FilterProducts();
+    }
+
+    private void AddToCart(Product product)
+    {
+        if (product.StockQuantity == 0) return;
+
+        var existingItem = cartItems.FirstOrDefault(i => i.ProductId == product.ProductId);
+        if (existingItem != null)
+        {
+            if (existingItem.Quantity < product.StockQuantity)
+            {
+                existingItem.Quantity++;
+                existingItem.Subtotal = existingItem.Quantity * existingItem.UnitPrice;
+            }
+        }
+        else
+        {
+            cartItems.Add(new CartItem
+            {
+                ProductId = product.ProductId,
+                ProductName = product.ProductName,
+                UnitPrice = product.UnitPrice,
+                Quantity = 1,
+                Subtotal = product.UnitPrice
+            });
+        }
+
+        CalculateChange();
+    }
+
+    private void UpdateQuantity(CartItem item, int delta)
+    {
+        var product = products.FirstOrDefault(p => p.ProductId == item.ProductId);
+        if (product == null) return;
+
+        item.Quantity += delta;
+        if (item.Quantity < 1) item.Quantity = 1;
+        if (item.Quantity > product.StockQuantity) item.Quantity = product.StockQuantity;
+
+        item.Subtotal = item.Quantity * item.UnitPrice;
+        CalculateChange();
+    }
+
+    private void RemoveFromCart(CartItem item)
+    {
+        cartItems.Remove(item);
+        CalculateChange();
+    }
+
+    private void CalculateChange()
+    {
+        cartTotal = cartItems.Sum(i => i.Subtotal);
+    }
+
+    private async Task SearchCustomer()
+    {
+        if (string.IsNullOrEmpty(customerSearch))
+        {
+            customerResults = new();
+            return;
+        }
+
+        // Note: EF Core cannot translate StringComparison overloads to SQL.
+        // Use plain .Contains() which SQL Server evaluates case-insensitively by default.
+        var search = customerSearch.ToLower();
+        customerResults = await DbContext.Customers
+            .Where(c => c.IsActive && (c.FullName.ToLower().Contains(search) || (c.Email != null && c.Email.ToLower().Contains(search))))
+            .Take(5)
+            .ToListAsync();
+    }
+
+    private void SelectCustomer(Customer customer)
+    {
+        selectedCustomer = customer;
+        customerSearch = string.Empty;
+        customerResults = new();
+    }
+
+    private async Task FinalizeTransaction()
+    {
+        posErrorMessage = null;
+        StateHasChanged();
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId ?? 0;
+            var cashierId = StateService.CurrentUser?.UserId ?? 0;
+            var tenderedAmount = AmountTendered ?? (paymentMethod != "Cash" ? cartTotal : 0);
+
+            // Prepare transaction request
+            var request = new TransactionRequest
+            {
+                StoreId = storeId,
+                CashierId = cashierId,
+                CustomerId = selectedCustomer?.CustomerId,
+                CartTotal = cartTotal,
+                AmountTendered = tenderedAmount,
+                PaymentMethod = paymentMethod,
+                CartItems = cartItems.Select(i => new CartItemDto
+                {
+                    ProductId = i.ProductId,
+                    ProductName = i.ProductName,
+                    UnitPrice = i.UnitPrice,
+                    Quantity = i.Quantity,
+                    Subtotal = i.Subtotal
+                }).ToList()
+            };
+
+            // Call transaction service
+            var result = await TransactionService.FinalizeTransactionAsync(request);
+
+            if (!result.Success)
+            {
+                var errMsg = $"[Debug] CashierID={cashierId}, StoreID={storeId}, CartItems={cartItems.Count}, Total={cartTotal:N2}, Tendered={tenderedAmount:N2} | Error: {result.ErrorMessage ?? "Transaction failed"}";
+                System.Diagnostics.Debug.WriteLine($"FinalizeTransaction failed: {errMsg}");
+                if (toast != null)
+                    toast.ShowToast(result.ErrorMessage ?? "Transaction failed", "error");
+                posErrorMessage = errMsg;
+                StateHasChanged();
+                return;
+            }
+
+            // Show receipt modal on success
+            lastTransactionId = result.TransactionId;
+            lastTransactionItems = cartItems.Select(i => new CartItem { ProductName = i.ProductName, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Subtotal = i.Subtotal }).ToList();
+            lastTransactionTotal = result.TotalAmount;
+            lastPointsEarned = result.PointsEarned;
+            receiptCustomerName = result.CustomerName;
+            showReceiptModal = true;
+            StateHasChanged();
+
+            // Clear cart
+            cartItems.Clear();
+            cartTotal = 0;
+            AmountTendered = null;
+            selectedCustomer = null;
+
+            // Reload products
+            await LoadProducts();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            var errMsg = $"[Debug] Exception: {ex.GetType().Name}: {ex.Message}";
+            System.Diagnostics.Debug.WriteLine($"FinalizeTransaction exception: {ex}");
+            if (toast != null)
+                toast.ShowToast($"An unexpected error occurred: {ex.Message}", "error");
+            posErrorMessage = errMsg;
+            StateHasChanged();
+        }
+    }
+
+    private void CloseReceiptModal()
+    {
+        showReceiptModal = false;
+        lastTransactionId = 0;
+        lastTransactionItems.Clear();
+        lastTransactionTotal = 0;
+        lastPointsEarned = 0;
+        receiptCustomerName = null;
+    }
+}

@@ -1,0 +1,420 @@
+@page "/dashboard"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@inject ExportService ExportService
+@using LedgerSync.Components.Shared
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else if (isLoading)
+{
+    <div style="padding: 40px; text-align: center;">
+        <LoadingSpinner Size="large" Message="Loading dashboard..." />
+    </div>
+}
+else
+{
+    <div>
+        <h1 style="margin: 0 0 24px 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Financial Dashboard</h1>
+
+        <!-- Period Selector -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <div style="display: flex; gap: 8px;">
+                <button @onclick="@(() => SetPeriod("today"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; @(selectedPeriod == "today" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #4b5563;")">Today</button>
+                <button @onclick="@(() => SetPeriod("week"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; @(selectedPeriod == "week" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #4b5563;")">This Week</button>
+                <button @onclick="@(() => SetPeriod("month"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; @(selectedPeriod == "month" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #4b5563;")">This Month</button>
+                <button @onclick="@(() => SetPeriod("year"))" style="padding: 8px 16px; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; @(selectedPeriod == "year" ? "background: #0f2d52; color: white;" : "background: #f3f4f6; color: #4b5563;")">This Year</button>
+            </div>
+            <button @onclick="async () => await ExportToPdf()" style="padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">
+                Export PDF
+            </button>
+        </div>
+
+        <!-- Stat Cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-bottom: 32px;">
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Sales Today</div>
+                <div style="font-size: 28px; font-weight: 700; color: #0f2d52;">@($"PHP {stats.SalesToday:N2}")</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Sales This Month</div>
+                <div style="font-size: 28px; font-weight: 700; color: #0f2d52;">@($"PHP {stats.SalesThisMonth:N2}")</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #e53e3e;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Total Expenses</div>
+                <div style="font-size: 28px; font-weight: 700; color: #e53e3e;">@($"PHP {stats.TotalExpenses:N2}")</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #f59e0b;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Outstanding Payables</div>
+                <div style="font-size: 28px; font-weight: 700; color: #f59e0b;">@($"PHP {stats.OutstandingPayables:N2}")</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid @(stats.NetProfit >= 0 ? "#1d9e75" : "#e53e3e");">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Net Profit</div>
+                <div style="font-size: 28px; font-weight: 700; color: @(stats.NetProfit >= 0 ? "#1d9e75" : "#e53e3e");">@($"PHP {stats.NetProfit:N2}")</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #f59e0b;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Low Stock Items</div>
+                <div style="font-size: 28px; font-weight: 700; color: #f59e0b; cursor: pointer;" @onclick="@(() => Navigation.NavigateTo("/products"))">@stats.LowStockCount</div>
+            </div>
+        </div>
+
+        <!-- P&L Summary Section -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Profit & Loss Summary (@selectedPeriodName)</h2>
+            </div>
+            <div style="padding: 20px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Gross Revenue</div>
+                        <div style="font-size: 20px; font-weight: 600; color: #0f2d52;">@($"PHP {pnl.Revenue:N2}")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total Expenses</div>
+                        <div style="font-size: 20px; font-weight: 600; color: #e53e3e;">@($"PHP {pnl.Expenses:N2}")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total Payables Paid</div>
+                        <div style="font-size: 20px; font-weight: 600; color: #e53e3e;">@($"PHP {pnl.PayablesPaid:N2}")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Net Profit</div>
+                        <div style="font-size: 20px; font-weight: 600; color: @(pnl.NetProfit >= 0 ? "#1d9e75" : "#e53e3e");">@($"PHP {pnl.NetProfit:N2}")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Profit Margin</div>
+                        <div style="font-size: 20px; font-weight: 600; color: #0f2d52;">@(pnl.Revenue == 0 ? "N/A" : $"{(pnl.NetProfit / pnl.Revenue * 100):N1}%")</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-bottom: 24px;">
+            <!-- Revenue vs Expenses Comparison -->
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 20px;">
+                <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #0f2d52;">Revenue vs Expenses</h3>
+                <div style="display: flex; gap: 16px; margin-bottom: 16px;">
+                    <div style="flex: 1; padding: 16px; background: #d1fae5; border-radius: 8px;">
+                        <div style="font-size: 13px; color: #065f46; margin-bottom: 4px;">Revenue</div>
+                        <div style="font-size: 18px; font-weight: 700; color: #065f46;">@($"PHP {pnl.Revenue:N2}")</div>
+                    </div>
+                    <div style="flex: 1; padding: 16px; background: #fee2e2; border-radius: 8px;">
+                        <div style="font-size: 13px; color: #991b1b; margin-bottom: 4px;">Expenses</div>
+                        <div style="font-size: 18px; font-weight: 700; color: #991b1b;">@($"PHP {pnl.Expenses:N2}")</div>
+                    </div>
+                </div>
+                <div style="text-align: center; font-size: 14px; font-weight: 500; color: @(pnl.Revenue - pnl.Expenses >= 0 ? "#1d9e75" : "#e53e3e");">
+                    Difference: @($"PHP {(pnl.Revenue - pnl.Expenses):N2}")
+                </div>
+            </div>
+
+            <!-- Payment Method Breakdown -->
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 20px;">
+                <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #0f2d52;">Payment Methods</h3>
+                @{ var totalSales = cashSales + digitalSales; }
+                <div style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
+                        <span style="color: #4b5563;">Cash Sales</span>
+                        <span style="font-weight: 600; color: #1a1a2e;">@($"PHP {cashSales:N2}")</span>
+                    </div>
+                    <div style="background: #e5e7eb; height: 8px; border-radius: 4px; overflow: hidden;">
+                        <div style="background: #4fa3e0; height: 100%; width: @(totalSales == 0 ? 0 : (cashSales / totalSales * 100))%;"></div>
+                    </div>
+                    <div style="font-size: 12px; color: #6b7280; text-align: right; margin-top: 2px;">@(totalSales == 0 ? 0 : (cashSales / totalSales * 100).ToString("N1"))%</div>
+                </div>
+                <div>
+                    <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
+                        <span style="color: #4b5563;">Digital Sales</span>
+                        <span style="font-weight: 600; color: #1a1a2e;">@($"PHP {digitalSales:N2}")</span>
+                    </div>
+                    <div style="background: #e5e7eb; height: 8px; border-radius: 4px; overflow: hidden;">
+                        <div style="background: #1d9e75; height: 100%; width: @(totalSales == 0 ? 0 : (digitalSales / totalSales * 100))%;"></div>
+                    </div>
+                    <div style="font-size: 12px; color: #6b7280; text-align: right; margin-top: 2px;">@(totalSales == 0 ? 0 : (digitalSales / totalSales * 100).ToString("N1"))%</div>
+                </div>
+            </div>
+
+            <!-- Top Expense Categories -->
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 20px;">
+                <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #0f2d52;">Top Expense Categories</h3>
+                @if (topExpenseCategories.Any())
+                {
+                    <div style="display: flex; flex-direction: column; gap: 12px;">
+                        @foreach (var cat in topExpenseCategories)
+                        {
+                            <div>
+                                <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
+                                    <span style="color: #4b5563;">@cat.Category</span>
+                                    <span style="font-weight: 600; color: #1a1a2e;">@($"PHP {cat.Total:N2}")</span>
+                                </div>
+                                <div style="font-size: 12px; color: #6b7280;">@(cat.Percent.ToString("N1"))%</div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div style="text-align: center; color: #6b7280; padding: 20px 0; font-size: 14px;">No expenses recorded in this period.</div>
+                }
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Quick Actions</h2>
+            </div>
+            <div style="padding: 20px; display: flex; gap: 16px; flex-wrap: wrap;">
+                <button @onclick="@(() => Navigation.NavigateTo("/pos"))" style="padding: 12px 24px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">New Sale</button>
+                <button @onclick="@(() => Navigation.NavigateTo("/expenses"))" style="padding: 12px 24px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Log Expense</button>
+                <button @onclick="@(() => Navigation.NavigateTo("/accounts-payable"))" style="padding: 12px 24px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add Payable</button>
+                <button @onclick="@(() => Navigation.NavigateTo("/reports"))" style="padding: 12px 24px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">View Reports</button>
+            </div>
+        </div>
+
+        <!-- Recent Transactions -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Recent Transactions</h2>
+                <button @onclick="@(() => Navigation.NavigateTo("/receipt"))" style="padding: 8px 16px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">View All</button>
+            </div>
+            <div style="padding: 0;">
+                @if (recentTransactions.Any())
+                {
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Transaction ID</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Date</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Cashier</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Payment Method</th>
+                                <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var transaction in recentTransactions)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(recentTransactions.IndexOf(transaction) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">#@transaction.TransactionId</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@transaction.TransactionDate.ToString("MMM dd, yyyy HH:mm")</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@transaction.Cashier.FullName</td>
+                                    <td style="padding: 12px 16px;">
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #e0e7ff; color: #3730a3;">@transaction.PaymentMethod</span>
+                                    </td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; font-weight: 600; color: #1a1a2e;">@($"PHP {transaction.TotalAmount:N2}")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <EmptyState Icon="🧾" Title="No transactions yet" Description="Start processing transactions to see them here" />
+                }
+            </div>
+        </div>
+    </div>
+}
+<Toast @ref="toast" />
+
+@code {
+    private bool isLoading = true;
+    private DashboardStats stats = new();
+    private List<Transaction> recentTransactions = new();
+    
+    private string selectedPeriod = "month";
+    private PnlStats pnl = new();
+    private decimal cashSales = 0;
+    private decimal digitalSales = 0;
+    private List<(string Category, decimal Total, decimal Percent)> topExpenseCategories = new();
+    
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role == "SuperAdmin" ||
+         HasActiveFinanceAdminPlan("Pro", "Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in as SuperAdmin or FinanceAdmin with Pro/Enterprise plan to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser.Store.SubscriptionPlan);
+    }
+
+    private class DashboardStats
+    {
+        public decimal SalesToday { get; set; }
+        public decimal SalesThisMonth { get; set; }
+        public decimal TotalExpenses { get; set; }
+        public decimal OutstandingPayables { get; set; }
+        public decimal NetProfit { get; set; }
+        public int LowStockCount { get; set; }
+    }
+
+    private string selectedPeriodName => selectedPeriod switch
+    {
+        "today" => "Today",
+        "week" => "This Week",
+        "year" => "This Year",
+        _ => "This Month"
+    };
+
+    private class PnlStats
+    {
+        public decimal Revenue { get; set; }
+        public decimal Expenses { get; set; }
+        public decimal PayablesPaid { get; set; }
+        public decimal NetProfit { get; set; }
+    }
+
+    private async Task SetPeriod(string period)
+    {
+        selectedPeriod = period;
+        await LoadDashboardData();
+    }
+
+    private (DateTime Start, DateTime End) GetPeriodRange()
+    {
+        var today = DateTime.Today;
+        return selectedPeriod switch
+        {
+            "today" => (today, today.AddDays(1).AddTicks(-1)),
+            "week" => (today.AddDays(-(int)today.DayOfWeek), today.AddDays(7 - (int)today.DayOfWeek).AddTicks(-1)),
+            "year" => (new DateTime(today.Year, 1, 1), new DateTime(today.Year, 12, 31, 23, 59, 59)),
+            _ => (new DateTime(today.Year, today.Month, 1), new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month), 23, 59, 59))
+        };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDashboardData();
+    }
+
+    private async Task LoadDashboardData()
+    {
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            var (start, end) = GetPeriodRange();
+
+            var today = DateTime.Today;
+            var monthStart = new DateTime(today.Year, today.Month, 1);
+
+            stats.SalesToday = await DbContext.Transactions
+                .Where(t => t.StoreId == storeId && t.TransactionDate.Date == today && t.Status == "Completed")
+                .SumAsync(t => t.TotalAmount);
+
+            stats.SalesThisMonth = await DbContext.Transactions
+                .Where(t => t.StoreId == storeId && t.TransactionDate >= monthStart && t.Status == "Completed")
+                .SumAsync(t => t.TotalAmount);
+
+            stats.TotalExpenses = await DbContext.Expenses
+                .Where(e => e.StoreId == storeId)
+                .SumAsync(e => e.Amount);
+
+            stats.OutstandingPayables = await DbContext.AccountsPayables
+                .Where(ap => ap.StoreId == storeId && ap.Status != "Paid")
+                .SumAsync(ap => ap.TotalAmount - ap.AmountPaid);
+
+            stats.NetProfit = stats.SalesThisMonth - stats.TotalExpenses;
+
+            stats.LowStockCount = await DbContext.Products
+                .Where(p => p.StoreId == storeId && p.StockQuantity < 5)
+                .CountAsync();
+
+            recentTransactions = await DbContext.Transactions
+                .Include(t => t.Cashier)
+                .Where(t => t.StoreId == storeId)
+                .OrderByDescending(t => t.TransactionDate)
+                .Take(10)
+                .ToListAsync();
+
+            // P&L Summary (Filtered by Period)
+            pnl.Revenue = await DbContext.Transactions
+                .Where(t => t.StoreId == storeId && t.TransactionDate >= start && t.TransactionDate <= end && t.Status == "Completed")
+                .SumAsync(t => t.TotalAmount);
+
+            pnl.Expenses = await DbContext.Expenses
+                .Where(e => e.StoreId == storeId && e.ExpenseDate >= start && e.ExpenseDate <= end)
+                .SumAsync(e => e.Amount);
+
+            pnl.PayablesPaid = await DbContext.PayablePayments
+                .Include(pp => pp.AccountsPayable)
+                .Where(pp => pp.AccountsPayable.StoreId == storeId && pp.PaymentDate >= start && pp.PaymentDate <= end)
+                .SumAsync(pp => pp.AmountPaid);
+
+            pnl.NetProfit = pnl.Revenue - pnl.Expenses - pnl.PayablesPaid;
+
+            // Expense Categories
+            var expensesList = await DbContext.Expenses
+                .Where(e => e.StoreId == storeId && e.ExpenseDate >= start && e.ExpenseDate <= end)
+                .ToListAsync();
+
+            var totalExp = expensesList.Sum(e => e.Amount);
+            if (totalExp > 0)
+            {
+                topExpenseCategories = expensesList
+                    .GroupBy(e => e.Category)
+                    .Select(g => (g.Key, g.Sum(e => e.Amount), (g.Sum(e => e.Amount) / totalExp) * 100))
+                    .OrderByDescending(c => c.Item2)
+                    .Take(5)
+                    .ToList();
+            }
+            else
+            {
+                topExpenseCategories.Clear();
+            }
+
+            // Cash vs Digital Breakdown
+            var shiftsInPeriod = await DbContext.Shifts
+                .Where(s => s.StoreId == storeId && s.OpenedAt >= start && s.OpenedAt <= end)
+                .ToListAsync();
+
+            cashSales = shiftsInPeriod.Sum(s => s.CashSales);
+            digitalSales = shiftsInPeriod.Sum(s => s.DigitalSales);
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading dashboard: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ExportToPdf()
+    {
+        toast?.ShowToast("Button clicked!", "info");
+        StateHasChanged();
+        try
+        {
+            var storeName = StateService.CurrentUser?.Store?.StoreName ?? "LedgerSync Store";
+            var filePath = await ExportService.ExportDashboardToPdfAsync(
+                storeName, selectedPeriodName, pnl, cashSales, digitalSales, 
+                topExpenseCategories.Select(x => new { x.Category, x.Total, x.Percent }));
+            
+            toast?.ShowToast("Exported to Downloads folder!", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Export failed: {ex.Message}", "error");
+        }
+        StateHasChanged();
+    }
+}

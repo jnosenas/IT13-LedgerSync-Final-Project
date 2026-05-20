@@ -1,0 +1,346 @@
+@page "/admin-dashboard"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!StateService.IsAuthenticated || StateService.CurrentUser?.Role != "SuperAdmin")
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>You must be logged in as Super Admin to access this page.</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else if (isLoading)
+{
+    <div style="padding: 40px; text-align: center;">
+        <LoadingSpinner Size="large" Message="Loading dashboard..." />
+    </div>
+}
+else
+{
+    <div>
+        <h1 style="margin: 0 0 24px 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Super Admin Dashboard</h1>
+
+        <!-- Stat Cards -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-bottom: 32px;">
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Total Stores</div>
+                <div style="font-size: 36px; font-weight: 700; color: #0f2d52;">@stats.TotalStores</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Total Staff</div>
+                <div style="font-size: 36px; font-weight: 700; color: #0f2d52;">@stats.TotalStaff</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Total Customers</div>
+                <div style="font-size: 36px; font-weight: 700; color: #0f2d52;">@stats.TotalCustomers</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #1d9e75;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Active Subscriptions</div>
+                <div style="font-size: 36px; font-weight: 700; color: #1d9e75;">@stats.ActiveSubscriptions</div>
+            </div>
+            <div style="background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #f59e0b;">
+                <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Pending Approvals</div>
+                <div style="font-size: 36px; font-weight: 700; color: #f59e0b;">@stats.PendingApprovals</div>
+            </div>
+        </div>
+
+        <!-- Recent Stores -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Recent Stores</h2>
+                <button @onclick="@(() => Navigation.NavigateTo("/stores"))" style="padding: 8px 16px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">View All</button>
+            </div>
+            <div style="padding: 0;">
+                @if (recentStores.Any())
+                {
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store Name</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Owner</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Contact</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Created</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var store in recentStores)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(recentStores.IndexOf(store) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.StoreName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.OwnerName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.ContactNumber</td>
+                                    <td style="padding: 12px 16px;">
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(store.SubscriptionStatus == "Active" ? "background: #d1fae5; color: #065f46;" : "background: #fee2e2; color: #991b1b;");">@store.SubscriptionStatus</span>
+                                    </td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@store.CreatedAt.ToString("MMM dd, yyyy")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <EmptyState Icon="🏪" Title="No stores registered yet" Description="Add stores to start managing your business" />
+                }
+            </div>
+        </div>
+
+        <!-- Pending Approvals -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Pending Approvals</h2>
+            </div>
+            <div style="padding: 0;">
+                @if (pendingStores.Any())
+                {
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store Name</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Owner Name</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Plan</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Contact</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Payment Proof</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var store in pendingStores)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(pendingStores.IndexOf(store) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.StoreName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.OwnerName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.SubscriptionPlan</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.ContactNumber</td>
+                                    <td style="padding: 12px 16px;">
+                                        @if (!string.IsNullOrEmpty(store.PaymentProofPath))
+                                        {
+                                            <button @onclick="@(() => ViewPaymentProof(store.PaymentProofPath))" style="padding: 6px 12px; background: #e0f2fe; color: #0369a1; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">View Receipt</button>
+                                        }
+                                        else
+                                        {
+                                            <span style="font-size: 13px; color: #6b7280;">No receipt</span>
+                                        }
+                                    </td>
+                                    <td style="padding: 12px 16px;">
+                                        <button @onclick="@(() => ApproveStore(store))" style="padding: 6px 12px; background: #1d9e75; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; margin-right: 8px;">Approve</button>
+                                        <button @onclick="@(() => RejectStore(store))" style="padding: 6px 12px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">Reject</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <div style="padding: 28px; text-align: center; color: #6b7280;">No pending approvals.</div>
+                }
+            </div>
+        </div>
+
+        <!-- Recent Staff -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Recent Staff</h2>
+                <button @onclick="@(() => Navigation.NavigateTo("/users"))" style="padding: 8px 16px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">View All</button>
+            </div>
+            <div style="padding: 0;">
+                @if (recentStaff.Any())
+                {
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Name</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Username</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Role</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var user in recentStaff)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(recentStaff.IndexOf(user) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@user.FullName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@user.Username</td>
+                                    <td style="padding: 12px 16px;">
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(user.Role == "SuperAdmin" ? "background: #dbeafe; color: #1e40af;" : user.Role == "Manager" ? "background: #fef3c7; color: #92400e;" : "background: #e0e7ff; color: #3730a3;");">@user.Role</span>
+                                    </td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@(user.Store?.StoreName ?? "N/A")</td>
+                                    <td style="padding: 12px 16px;">
+                                        <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(user.IsActive ? "background: #d1fae5; color: #065f46;" : "background: #fee2e2; color: #991b1b;");">@(user.IsActive ? "Active" : "Inactive")</span>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <EmptyState Icon="👥" Title="No staff accounts created yet" Description="Add staff members to manage your stores" />
+                }
+            </div>
+        </div>
+
+        @if (showPaymentProofModal)
+        {
+            <div style="position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px;">
+                <div style="background: white; border-radius: 10px; width: 100%; max-width: 720px; max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.25);">
+                    <div style="padding: 18px 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
+                        <h3 style="margin: 0; color: #0f2d52; font-size: 18px;">Payment Receipt</h3>
+                        <button @onclick="ClosePaymentProofModal" style="background: transparent; border: none; color: #6b7280; font-size: 24px; cursor: pointer; line-height: 1;">x</button>
+                    </div>
+                    <div style="padding: 20px; text-align: center;">
+                        <img src="@selectedPaymentProofPath" alt="Payment receipt" style="max-width: 100%; max-height: 70vh; border-radius: 8px; border: 1px solid #e5e7eb;" />
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private DashboardStats stats = new();
+    private List<Store> recentStores = new();
+    private List<User> recentStaff = new();
+    private List<Store> pendingStores = new();
+    private bool showPaymentProofModal;
+    private string selectedPaymentProofPath = string.Empty;
+
+    private class DashboardStats
+    {
+        public int TotalStores { get; set; }
+        public int TotalStaff { get; set; }
+        public int TotalCustomers { get; set; }
+        public int ActiveSubscriptions { get; set; }
+        public int PendingApprovals { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            stats.TotalStores = await DbContext.Stores.CountAsync();
+            stats.TotalStaff = await DbContext.Users.CountAsync();
+            stats.TotalCustomers = await DbContext.Customers.CountAsync();
+            stats.ActiveSubscriptions = await DbContext.Stores.CountAsync(s => s.SubscriptionStatus == "Active");
+            stats.PendingApprovals = await DbContext.Stores.CountAsync(s => s.SubscriptionStatus == "Pending");
+
+            recentStores = await DbContext.Stores
+                .OrderByDescending(s => s.CreatedAt)
+                .Take(5)
+                .ToListAsync();
+
+            pendingStores = await DbContext.Stores
+                .Where(s => s.SubscriptionStatus == "Pending")
+                .OrderByDescending(s => s.CreatedAt)
+                .ToListAsync();
+
+            recentStaff = await DbContext.Users
+                .Include(u => u.Store)
+                .Where(u => u.Role == "Manager")
+                .OrderByDescending(u => u.CreatedAt)
+                .Take(5)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading dashboard: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ViewPaymentProof(string paymentProofPath)
+    {
+        selectedPaymentProofPath = paymentProofPath;
+        showPaymentProofModal = true;
+    }
+
+    private void ClosePaymentProofModal()
+    {
+        showPaymentProofModal = false;
+        selectedPaymentProofPath = string.Empty;
+    }
+
+    private async Task ApproveStore(Store store)
+    {
+        var trackedStore = await DbContext.Stores.FirstOrDefaultAsync(s => s.StoreId == store.StoreId);
+        if (trackedStore == null)
+        {
+            return;
+        }
+
+        trackedStore.SubscriptionStatus = "Active";
+        trackedStore.SubscriptionExpiryDate = AddExpiryForPlan(DateTime.UtcNow, trackedStore.SubscriptionPlan);
+
+        await DbContext.SaveChangesAsync();
+        await ReloadDashboardData();
+    }
+
+    private async Task RejectStore(Store store)
+    {
+        var trackedStore = await DbContext.Stores
+            .Include(s => s.Users)
+            .FirstOrDefaultAsync(s => s.StoreId == store.StoreId);
+
+        if (trackedStore == null)
+        {
+            return;
+        }
+
+        var financeAdmins = trackedStore.Users
+            .Where(u => u.Role == "FinanceAdmin")
+            .ToList();
+
+        DbContext.Users.RemoveRange(financeAdmins);
+        DbContext.Stores.Remove(trackedStore);
+        await DbContext.SaveChangesAsync();
+        await ReloadDashboardData();
+    }
+
+    private DateTime AddExpiryForPlan(DateTime startDate, string plan)
+    {
+        return plan switch
+        {
+            "Basic" => startDate.AddMonths(1),
+            "Pro" => startDate.AddMonths(6),
+            "Enterprise" => startDate.AddMonths(12),
+            _ => startDate.AddMonths(1)
+        };
+    }
+
+    private async Task ReloadDashboardData()
+    {
+        stats.TotalStores = await DbContext.Stores.CountAsync();
+        stats.TotalStaff = await DbContext.Users.CountAsync();
+        stats.TotalCustomers = await DbContext.Customers.CountAsync();
+        stats.ActiveSubscriptions = await DbContext.Stores.CountAsync(s => s.SubscriptionStatus == "Active");
+        stats.PendingApprovals = await DbContext.Stores.CountAsync(s => s.SubscriptionStatus == "Pending");
+
+        recentStores = await DbContext.Stores
+            .OrderByDescending(s => s.CreatedAt)
+            .Take(5)
+            .ToListAsync();
+
+        pendingStores = await DbContext.Stores
+            .Where(s => s.SubscriptionStatus == "Pending")
+            .OrderByDescending(s => s.CreatedAt)
+            .ToListAsync();
+
+        recentStaff = await DbContext.Users
+            .Include(u => u.Store)
+            .Where(u => u.Role == "Manager")
+            .OrderByDescending(u => u.CreatedAt)
+            .Take(5)
+            .ToListAsync();
+    }
+}

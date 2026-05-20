@@ -1,0 +1,265 @@
+@page "/stores"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!StateService.IsAuthenticated || StateService.CurrentUser?.Role != "SuperAdmin")
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>You must be logged in as Super Admin to access this page.</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Store Management</h1>
+            <button @onclick="@(() => showAddModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add Store</button>
+        </div>
+
+        <!-- Search -->
+        <div style="background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px;">
+            <input type="text" placeholder="Search stores..." @bind="searchQuery" @oninput="ApplyFilters" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+        </div>
+
+        <!-- Stores Table -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            @if (isLoading)
+            {
+                <div style="padding: 40px; text-align: center;">
+                    <LoadingSpinner Size="large" Message="Loading stores..." />
+                </div>
+            }
+            else if (filteredStores.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store Name</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Owner</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Address</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Contact</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Subscription</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Created</th>
+                            <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var store in filteredStores)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(filteredStores.IndexOf(store) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e; font-weight: 500;">@store.StoreName</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.OwnerName</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.Address</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.ContactNumber</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(store.SubscriptionStatus == "Active" ? "background: #d1fae5; color: #065f46;" : "background: #fee2e2; color: #991b1b;");">@store.SubscriptionStatus</span>
+                                </td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@store.CreatedAt.ToString("MMM dd, yyyy")</td>
+                                <td style="padding: 12px 16px; text-align: center;">
+                                    <button @onclick="@(() => EditStore(store))" style="padding: 4px 8px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Edit</button>
+                                    <button @onclick="@(() => ToggleStoreStatus(store))" style="padding: 4px 8px; background: @(store.SubscriptionStatus == "Active" ? "#f59e0b" : "#1d9e75"); color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">@(store.SubscriptionStatus == "Active" ? "Deactivate" : "Activate")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="🏪" Title="No stores found" Description="Add stores to manage your business locations" />
+            }
+        </div>
+    </div>
+}
+
+<!-- Add/Edit Store Modal -->
+@if (showAddModal || showEditModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">@(showEditModal ? "Edit Store" : "Add Store")</h2>
+            <EditForm Model="@storeModel" OnValidSubmit="@SaveStore">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Store Name</label>
+                    <InputText @bind-Value="storeModel.StoreName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => storeModel.StoreName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Owner Name</label>
+                    <InputText @bind-Value="storeModel.OwnerName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => storeModel.OwnerName" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Address</label>
+                    <InputTextArea @bind-Value="storeModel.Address" rows="3" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => storeModel.Address" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Contact Number</label>
+                    <InputText @bind-Value="storeModel.ContactNumber" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => storeModel.ContactNumber" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Subscription Status</label>
+                    <InputSelect @bind-Value="storeModel.SubscriptionStatus" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="Active">Active</option>
+                        <option value="Inactive">Inactive</option>
+                        <option value="Expired">Expired</option>
+                    </InputSelect>
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save</button>
+                    <button type="button" @onclick="@CloseModal" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<Store> stores = new();
+    private List<Store> filteredStores = new();
+    private string searchQuery = string.Empty;
+    private bool showAddModal = false;
+    private bool showEditModal = false;
+    private Store? editingStore;
+
+    private StoreFormModel storeModel = new();
+
+    private class StoreFormModel
+    {
+        [Required(ErrorMessage = "Store Name is required")]
+        public string StoreName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Owner Name is required")]
+        public string OwnerName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Address is required")]
+        public string Address { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Contact Number is required")]
+        public string ContactNumber { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Subscription Status is required")]
+        public string SubscriptionStatus { get; set; } = "Active";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            stores = await DbContext.Stores.OrderByDescending(s => s.CreatedAt).ToListAsync();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading stores: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        if (string.IsNullOrEmpty(searchQuery))
+        {
+            filteredStores = stores;
+        }
+        else
+        {
+            filteredStores = stores.Where(s =>
+                s.StoreName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                s.OwnerName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                s.Address.Contains(searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    private async Task SaveStore()
+    {
+        try
+        {
+            if (showEditModal && editingStore != null)
+            {
+                editingStore.StoreName = storeModel.StoreName;
+                editingStore.OwnerName = storeModel.OwnerName;
+                editingStore.Address = storeModel.Address;
+                editingStore.ContactNumber = storeModel.ContactNumber;
+                editingStore.SubscriptionStatus = storeModel.SubscriptionStatus;
+                DbContext.Stores.Update(editingStore);
+            }
+            else
+            {
+                var newStore = new Store
+                {
+                    StoreName = storeModel.StoreName,
+                    OwnerName = storeModel.OwnerName,
+                    Address = storeModel.Address,
+                    ContactNumber = storeModel.ContactNumber,
+                    SubscriptionStatus = storeModel.SubscriptionStatus,
+                    CreatedAt = DateTime.UtcNow
+                };
+                DbContext.Stores.Add(newStore);
+            }
+
+            await DbContext.SaveChangesAsync();
+            CloseModal();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error saving store: {ex.Message}");
+        }
+    }
+
+    private void EditStore(Store store)
+    {
+        editingStore = store;
+        storeModel = new StoreFormModel
+        {
+            StoreName = store.StoreName,
+            OwnerName = store.OwnerName,
+            Address = store.Address,
+            ContactNumber = store.ContactNumber,
+            SubscriptionStatus = store.SubscriptionStatus
+        };
+        showEditModal = true;
+    }
+
+    private async Task ToggleStoreStatus(Store store)
+    {
+        try
+        {
+            store.SubscriptionStatus = store.SubscriptionStatus == "Active" ? "Inactive" : "Active";
+            DbContext.Stores.Update(store);
+            await DbContext.SaveChangesAsync();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error toggling store status: {ex.Message}");
+        }
+    }
+
+    private void CloseModal()
+    {
+        showAddModal = false;
+        showEditModal = false;
+        editingStore = null;
+        storeModel = new StoreFormModel();
+    }
+}

@@ -1,0 +1,23 @@
+## Visual Studio / .NET
+.vs/
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+*.user
+*.aps
+*.LDF
+*.sdf
+*.opensdf
+*.resolveserializationwarnings
+*.suo
+*.userosscache
+*.sln.docstates
+*.lscache
+
+## OS/IDEs
+.DS_Store
+Thumbs.db
+
+## SDKs / Temp / Build tools
+oracleJdk-26/
+build-verifyPlatforms/

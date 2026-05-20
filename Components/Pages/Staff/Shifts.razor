@@ -1,0 +1,404 @@
+@page "/shifts"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@inject ExportService ExportService
+@using LedgerSync.Components.Shared
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Shift Management</h1>
+            @if (StateService.CurrentUser?.Role == "Cashier")
+            {
+                @if (currentShift == null)
+                {
+                    <button @onclick="@(() => showOpenShiftModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Open Shift</button>
+                }
+                else
+                {
+                    <button @onclick="@ShowCloseShiftModal" style="padding: 10px 20px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Close Shift</button>
+                }
+            }
+        </div>
+
+        <!-- Current Shift Status -->
+        @if (currentShift != null)
+        {
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 20px; margin-bottom: 24px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Current Shift</h2>
+                    <span style="padding: 4px 12px; background: #d1fae5; color: #065f46; border-radius: 4px; font-size: 12px; font-weight: 500;">Open</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Opened At</div>
+                        <div style="font-size: 16px; font-weight: 600; color: #1a1a2e;">@currentShift.OpenedAt.ToString("MMM dd, yyyy HH:mm")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Opening Cash</div>
+                        <div style="font-size: 16px; font-weight: 600; color: #1a1a2e;">@($"PHP {currentShift.OpeningCash:N2}")</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total Sales</div>
+                        <div style="font-size: 16px; font-weight: 600; color: #1d9e75;">@($"PHP {currentShift.TotalSales:N2}")</div>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); padding: 40px; text-align: center; margin-bottom: 24px;">
+                <div style="font-size: 48px; margin-bottom: 16px;">📊</div>
+                <h3 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">No Active Shift</h3>
+                <p style="margin: 0; color: #6b7280;">Open a shift to start processing transactions</p>
+            </div>
+        }
+
+        <!-- Shift History -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Shift History</h2>
+            </div>
+            <div style="padding: 0;">
+                @if (isLoading)
+                {
+                    <div style="padding: 40px; text-align: center;">
+                        <LoadingSpinner Size="large" Message="Loading shifts..." />
+                    </div>
+                }
+                else if (shifts.Any())
+                {
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <thead>
+                            <tr style="background: #f8f9fa;">
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Shift ID</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Cashier</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Opened</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Closed</th>
+                                <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Opening Cash</th>
+                                <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Sales</th>
+                                <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Closing Cash</th>
+                                <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Variance</th>
+                                <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Variance Reason</th>
+                                <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var shift in shifts)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(shifts.IndexOf(shift) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">#@shift.ShiftId</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@shift.Cashier.FullName</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@shift.OpenedAt.ToString("MMM dd, yyyy HH:mm")</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@(shift.ClosedAt?.ToString("MMM dd, yyyy HH:mm") ?? "N/A")</td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1a1a2e;">@($"PHP {shift.OpeningCash:N2}")</td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1d9e75;">@($"PHP {shift.TotalSales:N2}")</td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; color: #1a1a2e;">@($"PHP {(shift.ClosingCash?.ToString("N2") ?? "N/A")}")</td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; font-weight: 600; @(shift.Variance == null ? "color: #6b7280;" : shift.Variance == 0 ? "color: #1d9e75;" : shift.Variance > 0 ? "color: #4fa3e0;" : shift.Variance > -100 ? "color: #f59e0b;" : "color: #dc2626;");">@($"PHP {(shift.Variance?.ToString("N2") ?? "N/A")}")</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@(string.IsNullOrEmpty(shift.VarianceReason) ? "-" : shift.VarianceReason)</td>
+                                    <td style="padding: 12px 16px; text-align: center;">
+                                        <div style="display: flex; gap: 8px; justify-content: center;">
+                                            <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; @(shift.Status == "Open" ? "background: #d1fae5; color: #065f46;" : "background: #e0e7ff; color: #3730a3;");">@shift.Status</span>
+                                            @if (shift.Status == "Closed")
+                                            {
+                                                <button @onclick="async () => await ExportShift(shift)" style="padding: 4px 8px; background: #0f2d52; color: white; border: none; border-radius: 4px; font-size: 11px; cursor: pointer;">Export PDF</button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <EmptyState Icon="📊" Title="No shifts recorded yet" Description="Open a shift to start tracking your work hours" />
+                }
+            </div>
+        </div>
+    </div>
+    <Toast @ref="toast" />
+}
+
+<!-- Open Shift Modal -->
+@if (showOpenShiftModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Open Shift</h2>
+            <EditForm Model="@shiftModel" OnValidSubmit="@OpenShift">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Opening Cash</label>
+                    <InputNumber @bind-Value="shiftModel.OpeningCash" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => shiftModel.OpeningCash" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Open Shift</button>
+                    <button type="button" @onclick="@(() => showOpenShiftModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<!-- Close Shift Modal -->
+@if (showCloseShiftModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">Close Shift</h2>
+            @if (currentShift != null)
+            {
+                <div style="margin-bottom: 16px; padding: 12px; background: #f8f9fa; border-radius: 6px;">
+                    <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total Sales: @($"PHP {currentShift.TotalSales:N2}")</div>
+                    <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Opening Cash: @($"PHP {currentShift.OpeningCash:N2}")</div>
+                    <div style="font-size: 13px; color: #6b7280;">Expected Closing: @($"PHP {(currentShift.OpeningCash + currentShift.TotalSales):N2}")</div>
+                </div>
+            }
+            <EditForm Model="@closeShiftModel" OnValidSubmit="@CloseShift">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Closing Cash</label>
+                    <InputNumber @bind-Value="closeShiftModel.ClosingCash" @oninput="CalculateVariance" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => closeShiftModel.ClosingCash" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                @if (calculatedVariance.HasValue)
+                {
+                    <div style="margin-bottom: 16px; padding: 12px; border-radius: 6px; @(calculatedVariance == 0 ? "background: #d1fae5; border: 1px solid #1d9e75;" : calculatedVariance > 0 && calculatedVariance < 100 ? "background: #dbeafe; border: 1px solid #4fa3e0;" : calculatedVariance >= 100 ? "background: #dbeafe; border: 1px solid #4fa3e0;" : calculatedVariance > -100 ? "background: #fef3c7; border: 1px solid #f59e0b;" : "background: #fee2e2; border: 1px solid #dc2626;");">
+                        <div style="font-size: 13px; font-weight: 600; @(calculatedVariance == 0 ? "color: #1d9e75;" : calculatedVariance > 0 ? "color: #4fa3e0;" : calculatedVariance > -100 ? "color: #92400e;" : "color: #dc2626;");">
+                            Variance: @($"PHP {calculatedVariance:N2}")
+                        </div>
+                        <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
+                            @(calculatedVariance == 0 ? "Perfect match" : calculatedVariance > 0 ? "Overage" : "Shortage")
+                        </div>
+                    </div>
+                }
+                @if (calculatedVariance.HasValue && calculatedVariance != 0)
+                {
+                    <div style="margin-bottom: 16px;">
+                        <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Reason for variance (optional)</label>
+                        <InputTextArea @bind-Value="closeShiftModel.VarianceReason" rows="2" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    </div>
+                }
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Close Shift</button>
+                    <button type="button" @onclick="@(() => showCloseShiftModal = false)" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private Shift? currentShift;
+    private List<Shift> shifts = new();
+    private bool showOpenShiftModal = false;
+    private bool showCloseShiftModal = false;
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role != "FinanceAdmin" || HasActiveFinanceAdminPlan("Basic", "Pro", "Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser?.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser?.Store?.SubscriptionPlan ?? string.Empty);
+    }
+
+    private OpenShiftModel shiftModel = new();
+    private CloseShiftModel closeShiftModel = new();
+
+    private class OpenShiftModel
+    {
+        [Required(ErrorMessage = "Opening cash is required")]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Opening cash must be greater than 0")]
+        public decimal OpeningCash { get; set; }
+    }
+
+    private class CloseShiftModel
+    {
+        [Required(ErrorMessage = "Closing cash is required")]
+        [Range(0, double.MaxValue, ErrorMessage = "Closing cash must be 0 or greater")]
+        public decimal ClosingCash { get; set; }
+
+        public string VarianceReason { get; set; } = string.Empty;
+    }
+
+    private decimal? calculatedVariance;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            var cashierId = StateService.CurrentUser?.UserId;
+
+            // Load current shift for cashier
+            if (StateService.CurrentUser?.Role == "Cashier" && cashierId.HasValue)
+            {
+                currentShift = await DbContext.Shifts
+                    .FirstOrDefaultAsync(s => s.StoreId == storeId && s.CashierId == cashierId.Value && s.ClosedAt == null);
+            }
+            // Update global shift status so layout and POS can read it
+            StateService.SetShiftStatus(currentShift != null);
+
+            // Load shift history
+            shifts = await DbContext.Shifts
+                .Include(s => s.Cashier)
+                .Where(s => s.StoreId == storeId)
+                .OrderByDescending(s => s.OpenedAt)
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading shifts: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OpenShift()
+    {
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            var cashierId = StateService.CurrentUser?.UserId;
+
+            // Guard: must have valid store and cashier before opening shift
+            if (storeId == null || storeId == 0 || cashierId == null || cashierId == 0)
+            {
+                toast?.ShowToast("Cannot open shift: user or store not found. Please log out and back in.", "error");
+                return;
+            }
+
+            // Prevent duplicate open shift
+            var existing = await DbContext.Shifts
+                .FirstOrDefaultAsync(s => s.CashierId == cashierId.Value && s.ClosedAt == null);
+            if (existing != null)
+            {
+                toast?.ShowToast("You already have an open shift. Please close it before opening a new one.", "warning");
+                showOpenShiftModal = false;
+                return;
+            }
+
+            var newShift = new Shift
+            {
+                StoreId = storeId.Value,
+                CashierId = cashierId.Value,
+                OpenedAt = DateTime.UtcNow,
+                OpeningCash = shiftModel.OpeningCash,
+                TotalSales = 0,
+                Status = "Open"
+            };
+
+            DbContext.Shifts.Add(newShift);
+            await DbContext.SaveChangesAsync();
+
+            showOpenShiftModal = false;
+            shiftModel = new OpenShiftModel();
+
+            await LoadData();
+            // LoadData already calls SetShiftStatus — explicit update for immediate feedback
+            StateService.SetShiftStatus(true);
+            toast?.ShowToast("Shift opened successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error opening shift: {ex.Message}", "error");
+        }
+    }
+
+    private void CalculateVariance()
+    {
+        if (currentShift == null) return;
+        calculatedVariance = closeShiftModel.ClosingCash - (currentShift.OpeningCash + currentShift.TotalSales);
+    }
+
+    private async Task CloseShift()
+    {
+        try
+        {
+            if (currentShift == null) return;
+
+            currentShift.ClosedAt = DateTime.UtcNow;
+            currentShift.ClosingCash = closeShiftModel.ClosingCash;
+            currentShift.Status = "Closed";
+
+            // Calculate and save variance
+            currentShift.Variance = closeShiftModel.ClosingCash - (currentShift.OpeningCash + currentShift.TotalSales);
+            if (currentShift.Variance != 0)
+            {
+                currentShift.VarianceReason = closeShiftModel.VarianceReason;
+            }
+
+            DbContext.Shifts.Update(currentShift);
+            await DbContext.SaveChangesAsync();
+
+            showCloseShiftModal = false;
+            closeShiftModel = new CloseShiftModel();
+            calculatedVariance = null;
+
+            await LoadData();
+            // LoadData already calls SetShiftStatus — explicit update for immediate feedback
+            StateService.SetShiftStatus(false);
+            toast?.ShowToast("Shift closed successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error closing shift: {ex.Message}", "error");
+        }
+    }
+
+    private void ShowCloseShiftModal()
+    {
+        if (currentShift != null)
+        {
+            closeShiftModel.ClosingCash = currentShift.OpeningCash + currentShift.TotalSales;
+            showCloseShiftModal = true;
+        }
+    }
+
+    private async Task ExportShift(Shift shift)
+    {
+        toast?.ShowToast("Button clicked!", "info");
+        try
+        {
+            var storeName = StateService.CurrentUser?.Store?.StoreName ?? "LedgerSync Store";
+            var filePath = await ExportService.ExportShiftToPdfAsync(storeName, shift);
+            toast?.ShowToast("Exported to Downloads folder!", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Export failed: {ex.Message}", "error");
+        }
+    }
+}

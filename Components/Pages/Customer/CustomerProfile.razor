@@ -1,0 +1,216 @@
+@page "/customer/profile"
+@layout Layout.CustomerLayout
+@inject NavigationManager Navigation
+@inject StateService StateService
+@inject AppDbContext DbContext
+
+@code {
+    private Customer? currentCustomer;
+    private ProfileModel profileModel = new();
+    private string errorMessage = string.Empty;
+    private string successMessage = string.Empty;
+    private bool isLoading = true;
+    private bool isSaving = false;
+
+    private class ProfileModel
+    {
+        [Required(ErrorMessage = "Full Name is required")]
+        [MaxLength(100)]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email is required")]
+        [EmailAddress(ErrorMessage = "Invalid email address")]
+        [MaxLength(100)]
+        public string Email { get; set; } = string.Empty;
+
+        [MaxLength(20)]
+        public string Phone { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!StateService.IsCustomerAuthenticated || StateService.CurrentCustomer == null)
+        {
+            Navigation.NavigateTo("/customer/login");
+            return;
+        }
+
+        currentCustomer = StateService.CurrentCustomer;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var customerId = currentCustomer?.CustomerId ?? 0;
+            
+            currentCustomer = await DbContext.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == customerId);
+            
+            if (currentCustomer != null)
+            {
+                StateService.SetCustomerSession(currentCustomer);
+                
+                profileModel.FullName = currentCustomer.FullName;
+                profileModel.Email = currentCustomer.Email;
+                profileModel.Phone = currentCustomer.Phone ?? string.Empty;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading profile: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveProfile()
+    {
+        errorMessage = string.Empty;
+        successMessage = string.Empty;
+        isSaving = true;
+
+        try
+        {
+            if (currentCustomer == null) return;
+
+            // Check if email is being changed and if it already exists
+            if (currentCustomer.Email != profileModel.Email)
+            {
+                var existingCustomer = await DbContext.Customers
+                    .FirstOrDefaultAsync(c => c.Email == profileModel.Email && c.CustomerId != currentCustomer.CustomerId);
+
+                if (existingCustomer != null)
+                {
+                    errorMessage = "This email is already in use by another account.";
+                    isSaving = false;
+                    return;
+                }
+            }
+
+            currentCustomer.FullName = profileModel.FullName;
+            currentCustomer.Email = profileModel.Email;
+            currentCustomer.Phone = profileModel.Phone;
+
+            DbContext.Customers.Update(currentCustomer);
+            await DbContext.SaveChangesAsync();
+
+            StateService.SetCustomerSession(currentCustomer);
+
+            successMessage = "Profile updated successfully!";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "An error occurred while updating your profile. Please try again.";
+            System.Diagnostics.Debug.WriteLine($"Error saving profile: {ex.Message}");
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}
+
+@if (isLoading)
+{
+    <div style="display: flex; justify-content: center; align-items: center; height: 60vh;">
+        <div style="color: #6b7280; font-size: 16px;">Loading...</div>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">My Profile</h1>
+            <button @onclick="@(() => Navigation.NavigateTo("/customer/dashboard"))" style="padding: 8px 16px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer;">Back to Dashboard</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px;">
+            <!-- Profile Form -->
+            <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                <h2 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Edit Profile</h2>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div style="background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 14px;">
+                        @errorMessage
+                    </div>
+                }
+
+                @if (!string.IsNullOrEmpty(successMessage))
+                {
+                    <div style="background: #d1fae5; color: #065f46; padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 14px;">
+                        @successMessage
+                    </div>
+                }
+
+                <EditForm Model="@profileModel" OnValidSubmit="@SaveProfile">
+                    <DataAnnotationsValidator />
+
+                    <div style="margin-bottom: 16px;">
+                        <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Full Name</label>
+                        <InputText @bind-Value="profileModel.FullName" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                        <ValidationMessage For="() => profileModel.FullName" style="color: #dc2626; font-size: 12px;" />
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Email</label>
+                        <InputText @bind-Value="profileModel.Email" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                        <ValidationMessage For="() => profileModel.Email" style="color: #dc2626; font-size: 12px;" />
+                    </div>
+
+                    <div style="margin-bottom: 24px;">
+                        <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Phone (Optional)</label>
+                        <InputText @bind-Value="profileModel.Phone" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    </div>
+
+                    <button type="submit" disabled="@isSaving" style="width: 100%; padding: 12px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; @(isSaving ? "opacity: 0.6; cursor: not-allowed;" : "")">
+                        @(isSaving ? "Saving..." : "Save Changes")
+                    </button>
+                </EditForm>
+            </div>
+
+            <!-- Account Info -->
+            <div>
+                <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+                    <h2 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Account Information</h2>
+                    
+                    <div style="margin-bottom: 16px;">
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Customer ID</div>
+                        <div style="font-size: 14px; color: #1a1a2e;">#@currentCustomer?.CustomerId</div>
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Member Since</div>
+                        <div style="font-size: 14px; color: #1a1a2e;">@currentCustomer?.CreatedAt.ToString("MMM dd, yyyy")</div>
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Account Status</div>
+                        <div style="display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500; @(currentCustomer?.IsActive == true ? "background: #d1fae5; color: #065f46;" : "background: #fee2e2; color: #991b1b;");">
+                            @(currentCustomer?.IsActive == true ? "Active" : "Inactive")
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <h2 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Loyalty Summary</h2>
+                    
+                    <div style="margin-bottom: 16px;">
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Loyalty Points</div>
+                        <div style="font-size: 24px; font-weight: 700; color: #4fa3e0;">@currentCustomer?.LoyaltyPoints.ToString("N0") pts</div>
+                    </div>
+
+                    <div>
+                        <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Total Spent</div>
+                        <div style="font-size: 24px; font-weight: 700; color: #0f2d52;">@($"PHP {currentCustomer?.TotalSpent:N2}")</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}

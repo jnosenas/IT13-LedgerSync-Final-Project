@@ -1,0 +1,323 @@
+@page "/expenses"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!CanAccessPage)
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>@AccessDeniedMessage</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Operating Expenses</h1>
+            <button @onclick="@(() => showAddModal = true)" style="padding: 10px 20px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Add Expense</button>
+        </div>
+
+        <!-- Filters -->
+        <div style="background: white; padding: 16px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
+            <div style="flex: 1;">
+                <input type="text" placeholder="Search expenses..." @bind="searchQuery" @oninput="ApplyFilters" style="width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+            </div>
+            <select @bind="categoryFilter" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                <option value="">All Categories</option>
+                <option value="Utilities">Utilities</option>
+                <option value="Supplies">Supplies</option>
+                <option value="Rent">Rent</option>
+                <option value="Miscellaneous">Miscellaneous</option>
+            </select>
+            <input type="date" @bind="dateFrom" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+            <input type="date" @bind="dateTo" style="padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+            <button @onclick="@ApplyFilters" style="padding: 8px 16px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; cursor: pointer;">Filter</button>
+        </div>
+
+        <!-- Summary -->
+        <div style="background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px;">
+            <div style="font-size: 18px; font-weight: 600; color: #0f2d52; margin-bottom: 8px;">Total Expenses: @($"PHP {totalExpenses:N2}")</div>
+        </div>
+
+        <!-- Expenses Table -->
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            @if (isLoading)
+            {
+                <div style="padding: 40px; text-align: center;">
+                    <LoadingSpinner Size="large" Message="Loading expenses..." />
+                </div>
+            }
+            else if (filteredExpenses.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Date</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Category</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Description</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Amount</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Manager</th>
+                            <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var expense in filteredExpenses)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(filteredExpenses.IndexOf(expense) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">@expense.ExpenseDate.ToString("MMM dd, yyyy")</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: #e0e7ff; color: #3730a3;">@expense.Category</span>
+                                </td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@expense.Description</td>
+                                <td style="padding: 12px 16px; text-align: right; font-size: 14px; font-weight: 600; color: #e53e3e;">@($"PHP {expense.Amount:N2}")</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@expense.Manager.FullName</td>
+                                <td style="padding: 12px 16px; text-align: center;">
+                                    <button @onclick="@(() => EditExpense(expense))" style="padding: 4px 8px; background: #4fa3e0; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 4px;">Edit</button>
+                                    <button @onclick="@(() => DeleteExpense(expense))" style="padding: 4px 8px; background: #dc2626; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">Delete</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="💰" Title="No expenses found" Description="Try adjusting your filters or add new expenses" />
+            }
+        </div>
+    </div>
+    <Toast @ref="toast" />
+}
+
+<!-- Add/Edit Expense Modal -->
+@if (showAddModal || showEditModal)
+{
+    <div style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000;">
+        <div style="background: white; border-radius: 10px; padding: 24px; width: 100%; max-width: 500px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
+            <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600; color: #0f2d52;">@(showEditModal ? "Edit Expense" : "Add Expense")</h2>
+            <EditForm Model="@expenseModel" OnValidSubmit="@SaveExpense">
+                <DataAnnotationsValidator />
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Date</label>
+                    <InputDate @bind-Value="expenseModel.ExpenseDate" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => expenseModel.ExpenseDate" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Category</label>
+                    <InputSelect @bind-Value="expenseModel.Category" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                        <option value="">Select Category</option>
+                        <option value="Utilities">Utilities</option>
+                        <option value="Supplies">Supplies</option>
+                        <option value="Rent">Rent</option>
+                        <option value="Miscellaneous">Miscellaneous</option>
+                    </InputSelect>
+                    <ValidationMessage For="() => expenseModel.Category" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Description</label>
+                    <InputTextArea @bind-Value="expenseModel.Description" rows="3" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => expenseModel.Description" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #374151;">Amount (PHP)</label>
+                    <InputNumber @bind-Value="expenseModel.Amount" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;" />
+                    <ValidationMessage For="() => expenseModel.Amount" style="color: #dc2626; font-size: 12px;" />
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 24px;">
+                    <button type="submit" style="flex: 1; padding: 10px 20px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Save</button>
+                    <button type="button" @onclick="@CloseModal" style="flex: 1; padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<Expense> expenses = new();
+    private List<Expense> filteredExpenses = new();
+    private string searchQuery = string.Empty;
+    private string categoryFilter = string.Empty;
+    private DateTime? dateFrom;
+    private DateTime? dateTo;
+    private decimal totalExpenses = 0;
+    private bool showAddModal = false;
+    private bool showEditModal = false;
+    private Expense? editingExpense;
+    private Toast? toast;
+    private const string PlanDeniedMessage = "This feature is not available on your current plan. Please upgrade your subscription to access this module.";
+
+    private bool CanAccessPage =>
+        StateService.IsAuthenticated &&
+        (StateService.CurrentUser?.Role == "Manager" ||
+         StateService.CurrentUser?.Role == "SuperAdmin" ||
+         HasActiveFinanceAdminPlan("Pro", "Enterprise"));
+
+    private string AccessDeniedMessage =>
+        StateService.CurrentUser?.Role == "FinanceAdmin"
+            ? PlanDeniedMessage
+            : "You must be logged in as Manager to access this page.";
+
+    private bool HasActiveFinanceAdminPlan(params string[] plans)
+    {
+        return StateService.CurrentUser?.Role == "FinanceAdmin" &&
+               StateService.CurrentUser.Store?.SubscriptionStatus == "Active" &&
+               plans.Contains(StateService.CurrentUser.Store.SubscriptionPlan);
+    }
+
+    private ExpenseFormModel expenseModel = new();
+
+    private class ExpenseFormModel
+    {
+        [Required(ErrorMessage = "Date is required")]
+        public DateTime ExpenseDate { get; set; } = DateTime.Today;
+
+        [Required(ErrorMessage = "Category is required")]
+        public string Category { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Description is required")]
+        public string Description { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Amount is required")]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than 0")]
+        public decimal Amount { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            expenses = await DbContext.Expenses
+                .Include(e => e.Manager)
+                .Where(e => e.StoreId == storeId)
+                .OrderByDescending(e => e.ExpenseDate)
+                .ToListAsync();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error loading expenses: {ex.Message}", "error");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        var query = expenses.AsQueryable();
+
+        if (!string.IsNullOrEmpty(searchQuery))
+        {
+            query = query.Where(e =>
+                e.Description.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(categoryFilter))
+        {
+            query = query.Where(e => e.Category == categoryFilter);
+        }
+
+        if (dateFrom.HasValue)
+        {
+            query = query.Where(e => e.ExpenseDate >= dateFrom.Value);
+        }
+
+        if (dateTo.HasValue)
+        {
+            query = query.Where(e => e.ExpenseDate <= dateTo.Value);
+        }
+
+        filteredExpenses = query.ToList();
+        totalExpenses = filteredExpenses.Sum(e => e.Amount);
+    }
+
+    private async Task SaveExpense()
+    {
+        try
+        {
+            var storeId = StateService.CurrentUser?.StoreId;
+            var managerId = StateService.CurrentUser?.UserId;
+
+            if (showEditModal && editingExpense != null)
+            {
+                editingExpense.ExpenseDate = expenseModel.ExpenseDate;
+                editingExpense.Category = expenseModel.Category;
+                editingExpense.Description = expenseModel.Description;
+                editingExpense.Amount = expenseModel.Amount;
+                DbContext.Expenses.Update(editingExpense);
+            }
+            else
+            {
+                var newExpense = new Expense
+                {
+                    StoreId = storeId ?? 0,
+                    ManagerId = managerId ?? 0,
+                    ExpenseDate = expenseModel.ExpenseDate,
+                    Category = expenseModel.Category,
+                    Description = expenseModel.Description,
+                    Amount = expenseModel.Amount,
+                    CreatedAt = DateTime.UtcNow
+                };
+                DbContext.Expenses.Add(newExpense);
+            }
+
+            await DbContext.SaveChangesAsync();
+            CloseModal();
+            await LoadData();
+            toast?.ShowToast("Expense saved successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error saving expense: {ex.Message}", "error");
+        }
+    }
+
+    private void EditExpense(Expense expense)
+    {
+        editingExpense = expense;
+        expenseModel = new ExpenseFormModel
+        {
+            ExpenseDate = expense.ExpenseDate,
+            Category = expense.Category,
+            Description = expense.Description,
+            Amount = expense.Amount
+        };
+        showEditModal = true;
+    }
+
+    private async Task DeleteExpense(Expense expense)
+    {
+        try
+        {
+            DbContext.Expenses.Remove(expense);
+            await DbContext.SaveChangesAsync();
+            await LoadData();
+            toast?.ShowToast("Expense deleted successfully", "success");
+        }
+        catch (Exception ex)
+        {
+            toast?.ShowToast($"Error deleting expense: {ex.Message}", "error");
+        }
+    }
+
+    private void CloseModal()
+    {
+        showAddModal = false;
+        showEditModal = false;
+        editingExpense = null;
+        expenseModel = new ExpenseFormModel();
+    }
+}

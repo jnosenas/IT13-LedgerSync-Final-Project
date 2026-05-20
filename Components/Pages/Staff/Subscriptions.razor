@@ -1,0 +1,257 @@
+@page "/subscriptions"
+@layout Layout.MainLayout
+@inject StateService StateService
+@inject NavigationManager Navigation
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@if (!StateService.IsAuthenticated || StateService.CurrentUser?.Role != "SuperAdmin")
+{
+    <div style="padding: 40px; text-align: center;">
+        <h2>Access Denied</h2>
+        <p>You must be logged in as Super Admin to access this page.</p>
+        <button @onclick="@(() => Navigation.NavigateTo("/login"))">Go to Login</button>
+    </div>
+}
+else if (isLoading)
+{
+    <div style="padding: 40px; text-align: center;">
+        <LoadingSpinner Size="large" Message="Loading subscriptions..." />
+    </div>
+}
+else
+{
+    <div>
+        <h1 style="margin: 0 0 24px 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Subscriptions</h1>
+
+        <div style="background: white; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Store Subscriptions</h2>
+            </div>
+
+            @if (stores.Any())
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Store Name</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Owner Name</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Plan</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Status</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Expiry Date</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Days Remaining</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var store in stores)
+                        {
+                            <tr style="border-bottom: 1px solid #f0f0f0; @(stores.IndexOf(store) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.StoreName</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@GetOwnerName(store)</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@store.SubscriptionPlan</td>
+                                <td style="padding: 12px 16px;">
+                                    <span style="@GetStatusBadgeStyle(store.SubscriptionStatus)">@store.SubscriptionStatus</span>
+                                </td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@(store.SubscriptionExpiryDate?.ToString("MMM dd, yyyy") ?? "N/A")</td>
+                                <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@GetDaysRemaining(store)</td>
+                                <td style="padding: 12px 16px;">
+                                    <button @onclick="@(() => OpenRenewModal(store))" style="padding: 6px 12px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; margin-right: 8px;">Renew</button>
+                                    <button @onclick="@(() => SuspendStore(store))" style="padding: 6px 12px; background: #dc2626; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; margin-right: 8px;">Suspend</button>
+                                    <button @onclick="@(() => OpenRenewModal(store))" style="padding: 6px 12px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">Change Plan</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div style="padding: 28px; text-align: center; color: #6b7280;">No subscriptions found.</div>
+            }
+        </div>
+
+        @if (showRenewModal && selectedStore != null)
+        {
+            <div style="position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px;">
+                <div style="background: white; border-radius: 10px; width: 100%; max-width: 460px; box-shadow: 0 20px 60px rgba(0,0,0,0.25);">
+                    <div style="padding: 20px; border-bottom: 1px solid #e5e7eb;">
+                        <h3 style="margin: 0; color: #0f2d52; font-size: 20px;">Renew Subscription</h3>
+                    </div>
+                    <EditForm Model="@renewModel" OnValidSubmit="@RenewSubscription">
+                        <DataAnnotationsValidator />
+                        <div style="padding: 20px;">
+                            <div style="margin-bottom: 16px;">
+                                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Store</div>
+                                <div style="font-size: 16px; color: #111827; font-weight: 600;">@selectedStore.StoreName</div>
+                            </div>
+                            <div style="margin-bottom: 18px;">
+                                <div style="font-size: 13px; color: #6b7280; margin-bottom: 4px;">Current Plan</div>
+                                <div style="font-size: 16px; color: #111827; font-weight: 600;">@selectedStore.SubscriptionPlan</div>
+                            </div>
+                            <div style="margin-bottom: 18px;">
+                                <label style="display: block; margin-bottom: 6px; color: #374151; font-size: 14px; font-weight: 500;">New Plan</label>
+                                <InputSelect @bind-Value="renewModel.SubscriptionPlan" style="width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; box-sizing: border-box; background: white;">
+                                    <option value="Basic">Basic</option>
+                                    <option value="Pro">Pro</option>
+                                    <option value="Enterprise">Enterprise</option>
+                                </InputSelect>
+                                <ValidationMessage For="@(() => renewModel.SubscriptionPlan)" />
+                            </div>
+                        </div>
+                        <div style="padding: 16px 20px; border-top: 1px solid #e5e7eb; display: flex; justify-content: flex-end; gap: 10px;">
+                            <button type="button" @onclick="CloseRenewModal" style="padding: 10px 16px; background: #f3f4f6; color: #374151; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>
+                            <button type="submit" style="padding: 10px 16px; background: #0f2d52; color: white; border: none; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer;">Save</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private List<Store> stores = new();
+    private Store? selectedStore;
+    private bool showRenewModal;
+    private readonly RenewModel renewModel = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+
+        var expiredStores = await DbContext.Stores
+            .Where(s => s.SubscriptionStatus == "Active" && s.SubscriptionExpiryDate.HasValue && s.SubscriptionExpiryDate.Value < DateTime.UtcNow)
+            .ToListAsync();
+
+        if (expiredStores.Any())
+        {
+            foreach (var store in expiredStores)
+            {
+                store.SubscriptionStatus = "Expired";
+            }
+
+            await DbContext.SaveChangesAsync();
+        }
+
+        stores = await DbContext.Stores
+            .Include(s => s.Users)
+            .Where(s => s.SubscriptionStatus != "Pending")
+            .OrderBy(s => s.StoreName)
+            .ToListAsync();
+
+        isLoading = false;
+    }
+
+    private string GetOwnerName(Store store)
+    {
+        return store.Users.FirstOrDefault(u => u.Role == "FinanceAdmin")?.FullName ?? store.OwnerName;
+    }
+
+    private string GetStatusBadgeStyle(string status)
+    {
+        var background = status switch
+        {
+            "Active" => "#d1fae5",
+            "Suspended" => "#fee2e2",
+            "Expired" => "#ffedd5",
+            _ => "#e0f2fe"
+        };
+
+        var color = status switch
+        {
+            "Active" => "#065f46",
+            "Suspended" => "#991b1b",
+            "Expired" => "#9a3412",
+            _ => "#075985"
+        };
+
+        return $"padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; background: {background}; color: {color};";
+    }
+
+    private string GetDaysRemaining(Store store)
+    {
+        if (!store.SubscriptionExpiryDate.HasValue)
+        {
+            return "N/A";
+        }
+
+        var days = (store.SubscriptionExpiryDate.Value.Date - DateTime.UtcNow.Date).Days;
+        return Math.Max(0, days).ToString();
+    }
+
+    private void OpenRenewModal(Store store)
+    {
+        selectedStore = store;
+        renewModel.SubscriptionPlan = string.IsNullOrWhiteSpace(store.SubscriptionPlan) ? "Basic" : store.SubscriptionPlan;
+        showRenewModal = true;
+    }
+
+    private void CloseRenewModal()
+    {
+        selectedStore = null;
+        showRenewModal = false;
+    }
+
+    private async Task RenewSubscription()
+    {
+        if (selectedStore == null)
+        {
+            return;
+        }
+
+        var trackedStore = await DbContext.Stores.FirstOrDefaultAsync(s => s.StoreId == selectedStore.StoreId);
+        if (trackedStore == null)
+        {
+            return;
+        }
+
+        var baseDate = trackedStore.SubscriptionExpiryDate.HasValue && trackedStore.SubscriptionExpiryDate.Value > DateTime.UtcNow
+            ? trackedStore.SubscriptionExpiryDate.Value
+            : DateTime.UtcNow;
+
+        trackedStore.SubscriptionPlan = renewModel.SubscriptionPlan;
+        trackedStore.SubscriptionExpiryDate = AddExpiryForPlan(baseDate, renewModel.SubscriptionPlan);
+        trackedStore.SubscriptionStatus = "Active";
+
+        await DbContext.SaveChangesAsync();
+        CloseRenewModal();
+        await LoadData();
+    }
+
+    private async Task SuspendStore(Store store)
+    {
+        var trackedStore = await DbContext.Stores.FirstOrDefaultAsync(s => s.StoreId == store.StoreId);
+        if (trackedStore == null)
+        {
+            return;
+        }
+
+        trackedStore.SubscriptionStatus = "Suspended";
+        await DbContext.SaveChangesAsync();
+        await LoadData();
+    }
+
+    private DateTime AddExpiryForPlan(DateTime startDate, string plan)
+    {
+        return plan switch
+        {
+            "Basic" => startDate.AddMonths(1),
+            "Pro" => startDate.AddMonths(6),
+            "Enterprise" => startDate.AddMonths(12),
+            _ => startDate.AddMonths(1)
+        };
+    }
+
+    private class RenewModel
+    {
+        [Required(ErrorMessage = "Subscription plan is required")]
+        public string SubscriptionPlan { get; set; } = "Basic";
+    }
+}

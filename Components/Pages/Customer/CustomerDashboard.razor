@@ -1,0 +1,166 @@
+@page "/customer/dashboard"
+@layout Layout.CustomerLayout
+@inject NavigationManager Navigation
+@inject StateService StateService
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@code {
+    private Customer? currentCustomer;
+    private int totalTransactions = 0;
+    private decimal recentSpent = 0;
+    private bool isLoading = true;
+    private List<Transaction>? recentTransactions;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!StateService.IsCustomerAuthenticated || StateService.CurrentCustomer == null)
+        {
+            Navigation.NavigateTo("/customer/login");
+            return;
+        }
+
+        currentCustomer = StateService.CurrentCustomer;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var customerId = currentCustomer?.CustomerId ?? 0;
+            
+            totalTransactions = await DbContext.Transactions
+                .Where(t => t.CustomerId == customerId)
+                .CountAsync();
+
+            // Calculate recent spending (last 30 days)
+            var thirtyDaysAgo = DateTime.UtcNow.AddDays(-30);
+            recentSpent = await DbContext.Transactions
+                .Where(t => t.CustomerId == customerId && t.TransactionDate >= thirtyDaysAgo)
+                .SumAsync(t => t.TotalAmount);
+
+            // Load recent transactions (last 5)
+            recentTransactions = await DbContext.Transactions
+                .Where(t => t.CustomerId == customerId)
+                .OrderByDescending(t => t.TransactionDate)
+                .Take(5)
+                .ToListAsync();
+
+            // Refresh customer data from database
+            currentCustomer = await DbContext.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == customerId);
+            
+            if (currentCustomer != null)
+            {
+                StateService.SetCustomerSession(currentCustomer);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading dashboard data: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void Logout()
+    {
+        StateService.CustomerLogout();
+        Navigation.NavigateTo("/customer/login");
+    }
+}
+
+@if (isLoading)
+{
+    <div style="display: flex; justify-content: center; align-items: center; height: 60vh;">
+        <LoadingSpinner Size="large" Message="Loading dashboard..." />
+    </div>
+}
+else
+{
+    <div>
+        <h1 style="margin: 0 0 24px 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Welcome, @currentCustomer?.FullName</h1>
+
+        <!-- Stats Cards -->
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 32px;">
+            <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #4fa3e0;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Loyalty Points</div>
+                <div style="font-size: 32px; font-weight: 700; color: #4fa3e0;">@currentCustomer?.LoyaltyPoints.ToString("N0")</div>
+                <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">Points available</div>
+            </div>
+
+            <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Total Spent</div>
+                <div style="font-size: 32px; font-weight: 700; color: #0f2d52;">@($"PHP {currentCustomer?.TotalSpent:N2}")</div>
+                <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">All time</div>
+            </div>
+
+            <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #0f2d52;">
+                <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px;">Recent Spending</div>
+                <div style="font-size: 32px; font-weight: 700; color: #0f2d52;">@($"PHP {recentSpent:N2}")</div>
+                <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">Last 30 days</div>
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 24px;">
+            <h2 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Quick Actions</h2>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;">
+                <button @onclick="@(() => Navigation.NavigateTo("/customer/purchases"))" style="padding: 16px; background: #f8f9fa; border: 1px solid #e5e7eb; border-radius: 8px; text-align: left; cursor: pointer; transition: all 0.2s; text-decoration: none; color: #1a1a2e;">
+                    <div style="font-size: 16px; font-weight: 600; margin-bottom: 4px;">View Purchases</div>
+                    <div style="font-size: 13px; color: #6b7280;">See your purchase history</div>
+                </button>
+                <button @onclick="@(() => Navigation.NavigateTo("/customer/rewards"))" style="padding: 16px; background: #f8f9fa; border: 1px solid #e5e7eb; border-radius: 8px; text-align: left; cursor: pointer; transition: all 0.2s; text-decoration: none; color: #1a1a2e;">
+                    <div style="font-size: 16px; font-weight: 600; margin-bottom: 4px;">Rewards</div>
+                    <div style="font-size: 13px; color: #6b7280;">Redeem your points</div>
+                </button>
+                <button @onclick="@(() => Navigation.NavigateTo("/customer/profile"))" style="padding: 16px; background: #f8f9fa; border: 1px solid #e5e7eb; border-radius: 8px; text-align: left; cursor: pointer; transition: all 0.2s; text-decoration: none; color: #1a1a2e;">
+                    <div style="font-size: 16px; font-weight: 600; margin-bottom: 4px;">Profile</div>
+                    <div style="font-size: 13px; color: #6b7280;">Manage your account</div>
+                </button>
+            </div>
+        </div>
+
+        <!-- Recent Transactions -->
+        <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Recent Transactions</h2>
+                <button @onclick="@(() => Navigation.NavigateTo("/customer/purchases"))" style="padding: 8px 16px; background: #4fa3e0; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer;">View All</button>
+            </div>
+            
+            @if (totalTransactions > 0)
+            {
+                <table style="width: 100%; border-collapse: collapse;">
+                    <thead>
+                        <tr style="background: #f8f9fa;">
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Date</th>
+                            <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6b7280;">Transaction ID</th>
+                            <th style="padding: 12px 16px; text-align: right; font-size: 13px; font-weight: 600; color: #6b7280;">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (recentTransactions != null && recentTransactions.Any())
+                        {
+                            @foreach (var transaction in recentTransactions)
+                            {
+                                <tr style="border-bottom: 1px solid #f0f0f0; @(recentTransactions.IndexOf(transaction) % 2 == 1 ? "background: #f8f9fa;" : "")">
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #1a1a2e;">@transaction.TransactionDate.ToString("MMM dd, yyyy")</td>
+                                    <td style="padding: 12px 16px; font-size: 14px; color: #6b7280;">#@transaction.TransactionId</td>
+                                    <td style="padding: 12px 16px; text-align: right; font-size: 14px; font-weight: 600; color: #0f2d52;">@($"PHP {transaction.TotalAmount:N2}")</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <EmptyState Icon="🛒" Title="No transactions yet" Description="Start shopping to see your purchase history" />
+            }
+        </div>
+    </div>
+}

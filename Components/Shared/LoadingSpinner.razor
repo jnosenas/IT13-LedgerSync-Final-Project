@@ -1,0 +1,22 @@
+<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;">
+    <div style="border: 3px solid #f3f4f6; border-top: 3px solid #4fa3e0; border-radius: 50%; width: @(Size == "small" ? "24px" : Size == "large" ? "60px" : "40px"); height: @(Size == "small" ? "24px" : Size == "large" ? "60px" : "40px"); border-width: @(Size == "small" ? "2px" : Size == "large" ? "4px" : "3px"); animation: spin 1s linear infinite;"></div>
+    @if (!string.IsNullOrEmpty(Message))
+    {
+        <div style="font-size: 14px; color: #6b7280; font-weight: 500;">@Message</div>
+    }
+</div>
+
+<style>
+    @@keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+</style>
+
+@code {
+    [Parameter]
+    public string Size { get; set; } = "medium";
+
+    [Parameter]
+    public string Message { get; set; } = "";
+}

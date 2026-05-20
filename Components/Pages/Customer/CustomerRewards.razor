@@ -1,0 +1,135 @@
+@page "/customer/rewards"
+@layout Layout.CustomerLayout
+@inject NavigationManager Navigation
+@inject StateService StateService
+@inject AppDbContext DbContext
+@using LedgerSync.Components.Shared
+
+@code {
+    private Customer? currentCustomer;
+    private List<Reward> availableRewards = new();
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!StateService.IsCustomerAuthenticated || StateService.CurrentCustomer == null)
+        {
+            Navigation.NavigateTo("/customer/login");
+            return;
+        }
+
+        currentCustomer = StateService.CurrentCustomer;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            var customerId = currentCustomer?.CustomerId ?? 0;
+            
+            availableRewards = await DbContext.Rewards
+                .Where(r => r.IsActive)
+                .OrderBy(r => r.PointsRequired)
+                .ToListAsync();
+
+            // Refresh customer data
+            currentCustomer = await DbContext.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == customerId);
+            
+            if (currentCustomer != null)
+            {
+                StateService.SetCustomerSession(currentCustomer);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading rewards: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RedeemReward(int rewardId)
+    {
+        if (currentCustomer == null) return;
+
+        var reward = availableRewards.FirstOrDefault(r => r.RewardId == rewardId);
+        if (reward == null) return;
+
+        if (currentCustomer.LoyaltyPoints < reward.PointsRequired)
+        {
+            return;
+        }
+
+        try
+        {
+            currentCustomer.LoyaltyPoints -= reward.PointsRequired;
+            DbContext.Customers.Update(currentCustomer);
+            await DbContext.SaveChangesAsync();
+            
+            StateService.SetCustomerSession(currentCustomer);
+            
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error redeeming reward: {ex.Message}");
+        }
+    }
+}
+
+@if (isLoading)
+{
+    <div style="display: flex; justify-content: center; align-items: center; height: 60vh;">
+        <LoadingSpinner Size="large" Message="Loading rewards..." />
+    </div>
+}
+else
+{
+    <div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+            <h1 style="margin: 0; color: #0f2d52; font-size: 28px; font-weight: 600;">Loyalty & Rewards</h1>
+            <button @onclick="@(() => Navigation.NavigateTo("/customer/dashboard"))" style="padding: 8px 16px; background: #6b7280; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer;">Back to Dashboard</button>
+        </div>
+
+        <!-- Points Summary -->
+        <div style="background: linear-gradient(135deg, #0f2d52 0%, #1a4a7a 100%); border-radius: 10px; padding: 32px; margin-bottom: 32px; color: white;">
+            <div style="font-size: 16px; margin-bottom: 8px; opacity: 0.9;">Your Loyalty Points</div>
+            <div style="font-size: 48px; font-weight: 700; margin-bottom: 8px;">@currentCustomer?.LoyaltyPoints.ToString("N0")</div>
+            <div style="font-size: 14px; opacity: 0.8;">Total Spent: @($"PHP {currentCustomer?.TotalSpent:N2}")</div>
+        </div>
+
+        <!-- Available Rewards -->
+        <div style="background: white; border-radius: 10px; padding: 24px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+            <h2 style="margin: 0 0 20px 0; font-size: 18px; font-weight: 600; color: #0f2d52;">Available Rewards</h2>
+            
+            @if (availableRewards.Any())
+            {
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px;">
+                    @foreach (var reward in availableRewards)
+                    {
+                        var canRedeem = currentCustomer?.LoyaltyPoints >= reward.PointsRequired;
+                        <div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; @(canRedeem ? "" : "opacity: 0.6;")">
+                            <div style="font-size: 16px; font-weight: 600; color: #0f2d52; margin-bottom: 8px;">@reward.RewardName</div>
+                            <div style="font-size: 14px; color: #6b7280; margin-bottom: 16px;">@reward.Description</div>
+                            <div style="display: flex; justify-content: space-between; align-items: center;">
+                                <div style="font-size: 20px; font-weight: 700; color: #4fa3e0;">@reward.PointsRequired pts</div>
+                                <button @onclick="@(() => RedeemReward(reward.RewardId))" disabled="@(!canRedeem)" style="padding: 8px 16px; background: @(canRedeem ? "#4fa3e0" : "#d1d5db"); color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; @(canRedeem ? "" : "cursor: not-allowed;")">
+                                    @(canRedeem ? "Redeem" : "Not Enough Points")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <EmptyState Icon="🎁" Title="No rewards available at the moment" Description="Check back later for new rewards" />
+            }
+        </div>
+    </div>
+}

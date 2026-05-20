@@ -1,0 +1,186 @@
+@inject StateService StateService
+@inject NavigationManager Navigation
+
+<div class="sidebar" style="width: 200px; background: #0f2d52; height: 100vh; display: flex; flex-direction: column; position: fixed; left: 0; top: 0; overflow-y: auto;">
+    <!-- Logo Section -->
+    <div class="sidebar-brand">
+        <div class="logo-wrapper" style="display: flex; align-items: center; gap: 10px; padding: 20px 16px 16px;">
+            <svg width="36" height="36" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <!-- Ledger / book shape -->
+                <rect x="4" y="4" width="18" height="24" rx="3" fill="white" opacity="0.15"/>
+                <rect x="4" y="4" width="18" height="24" rx="3" stroke="white" stroke-width="1.5"/>
+                <!-- Lines on the ledger representing entries -->
+                <line x1="8" y1="10" x2="18" y2="10" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+                <line x1="8" y1="14" x2="18" y2="14" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+                <line x1="8" y1="18" x2="14" y2="18" stroke="white" stroke-width="1.5" stroke-linecap="round"/>
+                <!-- Sync arc in accent blue -->
+                <path d="M22 20 C26 20 28 22 28 24 C28 26 26 28 22 28" stroke="#4fa3e0" stroke-width="2" fill="none" stroke-linecap="round"/>
+                <!-- Sync arrow tip -->
+                <polyline points="20,26 22,28 20,30" stroke="#4fa3e0" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div class="logo-text">
+                <span style="color: white; font-size: 20px; font-weight: 600; letter-spacing: -0.5px;">Ledger</span><span style="color: #4fa3e0; font-size: 20px; font-weight: 600; letter-spacing: -0.5px;">Sync</span>
+                <div style="font-size: 11px; color: rgba(255,255,255,0.45); margin-top: 1px;">Financial Management</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Links -->
+    <nav style="flex: 1; padding: 0 0 20px;">
+        @if (StateService.CurrentUser?.Role == "SuperAdmin")
+        {
+            <NavLink href="/admin-dashboard" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Admin Dashboard</span>
+            </NavLink>
+            <NavLink href="/users" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">User Management</span>
+            </NavLink>
+            <NavLink href="/stores" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Stores</span>
+            </NavLink>
+            <NavLink href="/subscriptions" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Subscriptions</span>
+            </NavLink>
+        }
+
+        @if (StateService.CurrentUser?.Role == "FinanceAdmin")
+        {
+            @if (CanUseProFeatures)
+            {
+                <NavLink href="/dashboard" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Financial Dashboard</span>
+                </NavLink>
+                <NavLink href="/expenses" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Expenses</span>
+                </NavLink>
+                <NavLink href="/reports" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Reports</span>
+                </NavLink>
+            }
+            @if (CanUseEnterpriseFeatures)
+            {
+                <NavLink href="/users" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">User Management</span>
+                </NavLink>
+                <NavLink href="/accounts-payable" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Accounts Payable</span>
+                </NavLink>
+                <NavLink href="/products" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Products / Inventory</span>
+                </NavLink>
+            }
+            @if (CanUseBasicFeatures)
+            {
+                <NavLink href="/pos" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Point of Sale</span>
+                </NavLink>
+                <NavLink href="/shifts" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Shift Management</span>
+                </NavLink>
+                <NavLink href="/my-subscription" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">My Subscription</span>
+                </NavLink>
+                <NavLink href="/receipt" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                    <span style="margin-left: 0;">Receipt Lookup</span>
+                </NavLink>
+            }
+        }
+
+        @if (StateService.CurrentUser?.Role == "Manager")
+        {
+            <NavLink href="/reports" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Reports</span>
+            </NavLink>
+            <NavLink href="/expenses" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Expenses</span>
+            </NavLink>
+            <NavLink href="/pos" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Point of Sale</span>
+            </NavLink>
+            <NavLink href="/products" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Products / Inventory</span>
+            </NavLink>
+            <NavLink href="/shifts" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Shift Management</span>
+            </NavLink>
+            <NavLink href="/receipt" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Receipt Lookup</span>
+            </NavLink>
+        }
+
+        @if (StateService.CurrentUser?.Role == "Cashier")
+        {
+            <NavLink href="/pos" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Point of Sale</span>
+            </NavLink>
+            <NavLink href="/shifts" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Shift Management</span>
+            </NavLink>
+            <NavLink href="/receipt" style="display: block; padding: 12px 16px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 14px; transition: all 0.2s;" ActiveClass="active">
+                <span style="margin-left: 0;">Receipt Lookup</span>
+            </NavLink>
+        }
+    </nav>
+
+    <!-- User Section at Bottom -->
+    @if (StateService.IsAuthenticated && StateService.CurrentUser != null)
+    {
+        <div style="padding: 16px; border-top: 1px solid rgba(255,255,255,0.1);">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <div style="width: 32px; height: 32px; background: #4fa3e0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600; font-size: 14px;">
+                    @(StateService.CurrentUser?.FullName?.Length > 0 ? StateService.CurrentUser.FullName.Substring(0, 1).ToUpper() : "U")
+                </div>
+                <div style="flex: 1; min-width: 0;">
+                    <div style="color: white; font-size: 13px; font-weight: 500;">@StateService.CurrentUser?.FullName</div>
+                    <div style="color: rgba(255,255,255,0.5); font-size: 11px;">@StateService.CurrentUser?.Role</div>
+                    @if ((StateService.CurrentUser?.Role == "Cashier" || StateService.CurrentUser?.Role == "Manager" || StateService.CurrentUser?.Role == "FinanceAdmin") && StateService.CurrentUser?.Store != null)
+                    {
+                        <div style="color: #4fa3e0; font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">@StateService.CurrentUser?.Store?.StoreName</div>
+                    }
+                </div>
+            </div>
+            <button @onclick="@(() => Logout())" style="width: 100%; margin-top: 12px; padding: 8px; background: rgba(255,255,255,0.1); color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; transition: background 0.2s;">
+                Logout
+            </button>
+        </div>
+    }
+</div>
+
+<style>
+    .sidebar a:hover {
+        background: rgba(255,255,255,0.05);
+        color: white;
+    }
+
+    .sidebar a.active {
+        background: rgba(255,255,255,0.1);
+        color: white;
+        border-left: 3px solid #4fa3e0;
+    }
+</style>
+
+@code {
+    private bool IsActiveFinanceAdmin =>
+        StateService.CurrentUser?.Role == "FinanceAdmin" &&
+        StateService.CurrentUser?.Store?.SubscriptionStatus == "Active";
+
+    private string FinanceAdminPlan =>
+        StateService.CurrentUser?.Store?.SubscriptionPlan ?? string.Empty;
+
+    private bool CanUseBasicFeatures =>
+        IsActiveFinanceAdmin &&
+        (FinanceAdminPlan == "Basic" || FinanceAdminPlan == "Pro" || FinanceAdminPlan == "Enterprise");
+
+    private bool CanUseProFeatures =>
+        IsActiveFinanceAdmin &&
+        (FinanceAdminPlan == "Pro" || FinanceAdminPlan == "Enterprise");
+
+    private bool CanUseEnterpriseFeatures =>
+        IsActiveFinanceAdmin && FinanceAdminPlan == "Enterprise";
+
+    private void Logout()
+    {
+        StateService.Logout();
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

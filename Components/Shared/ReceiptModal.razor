@@ -1,0 +1,265 @@
+@using LedgerSync.Data.Models
+@inject IJSRuntime JSRuntime
+
+@if (Show)
+{
+    <div class="receipt-overlay no-print">
+        <div class="receipt-modal">
+            <div class="receipt-content" id="receipt-print-area">
+                <div class="receipt-header">
+                    <h2 class="store-name">@Transaction?.Store?.StoreName</h2>
+                    <p class="store-address">@Transaction?.Store?.Address</p>
+                    <p class="store-contact">@Transaction?.Store?.ContactNumber</p>
+                    <div class="divider"></div>
+                    <p class="receipt-title">OFFICIAL RECEIPT</p>
+                    <div class="divider"></div>
+                </div>
+
+                <div class="receipt-info">
+                    <div class="info-row">
+                        <span>Date:</span>
+                        <span>@Transaction?.TransactionDate.ToString("MMM dd, yyyy HH:mm")</span>
+                    </div>
+                    <div class="info-row">
+                        <span>Transaction #:</span>
+                        <span>@Transaction?.TransactionId.ToString("D6")</span>
+                    </div>
+                    <div class="info-row">
+                        <span>Cashier:</span>
+                        <span>@Transaction?.Cashier?.FullName</span>
+                    </div>
+                    @if (Transaction?.Customer != null)
+                    {
+                        <div class="info-row">
+                            <span>Customer:</span>
+                            <span>@Transaction.Customer.FullName</span>
+                        </div>
+                    }
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="receipt-items">
+                    <table class="items-table">
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th class="text-right">Qty</th>
+                                <th class="text-right">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (Transaction?.TransactionItems != null)
+                            {
+                                @foreach (var item in Transaction.TransactionItems)
+                                {
+                                    <tr>
+                                        <td>@item.Product?.ProductName</td>
+                                        <td class="text-right">@item.Quantity</td>
+                                        <td class="text-right">@item.Subtotal.ToString("N2")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="receipt-totals">
+                    <div class="total-row large">
+                        <span>TOTAL</span>
+                        <span>PHP @Transaction?.TotalAmount.ToString("N2")</span>
+                    </div>
+                    <div class="total-row">
+                        <span>Payment Method</span>
+                        <span>@Transaction?.PaymentMethod</span>
+                    </div>
+                    <div class="total-row">
+                        <span>Amount Tendered</span>
+                        <span>@Transaction?.AmountTendered.ToString("N2")</span>
+                    </div>
+                    <div class="total-row">
+                        <span>Change</span>
+                        <span>@Transaction?.Change.ToString("N2")</span>
+                    </div>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="receipt-footer">
+                    <p>Thank you for shopping!</p>
+                    <p>Please come again.</p>
+                </div>
+            </div>
+
+            <div class="receipt-actions no-print">
+                <button class="btn-print" @onclick="PrintReceipt">Print Receipt</button>
+                <button class="btn-close" @onclick="OnClose">New Transaction</button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .receipt-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0,0,0,0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2000;
+    }
+
+    .receipt-modal {
+        background: white;
+        padding: 20px;
+        border-radius: 8px;
+        width: 350px;
+        max-height: 90vh;
+        overflow-y: auto;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+
+    .receipt-content {
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 13px;
+        color: black;
+        line-height: 1.4;
+    }
+
+    .receipt-header {
+        text-align: center;
+        margin-bottom: 10px;
+    }
+
+    .store-name {
+        margin: 0;
+        font-size: 18px;
+        font-weight: bold;
+    }
+
+    .store-address, .store-contact {
+        margin: 2px 0;
+        font-size: 11px;
+    }
+
+    .receipt-title {
+        margin: 5px 0;
+        font-weight: bold;
+        letter-spacing: 2px;
+    }
+
+    .divider {
+        border-top: 1px dashed black;
+        margin: 8px 0;
+    }
+
+    .info-row {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 2px;
+    }
+
+    .items-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .items-table th {
+        text-align: left;
+        border-bottom: 1px dashed black;
+        padding-bottom: 5px;
+    }
+
+    .items-table td {
+        padding: 5px 0;
+        vertical-align: top;
+    }
+
+    .text-right {
+        text-align: right;
+    }
+
+    .total-row {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 4px;
+    }
+
+    .total-row.large {
+        font-weight: bold;
+        font-size: 16px;
+        margin-bottom: 10px;
+    }
+
+    .receipt-footer {
+        text-align: center;
+        font-style: italic;
+        margin-top: 10px;
+        font-size: 12px;
+    }
+
+    .receipt-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 20px;
+    }
+
+    .btn-print, .btn-close {
+        flex: 1;
+        padding: 10px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    .btn-print {
+        background: #0f2d52;
+        color: white;
+    }
+
+    .btn-close {
+        background: #e5e7eb;
+        color: #374151;
+    }
+
+    @@media print {
+        .no-print {
+            display: none !important;
+        }
+
+        body * {
+            visibility: hidden;
+        }
+
+        #receipt-print-area, #receipt-print-area * {
+            visibility: visible;
+        }
+
+        #receipt-print-area {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+        }
+    }
+</style>
+
+@code {
+    [Parameter] public Transaction? Transaction { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task PrintReceipt()
+    {
+        await JSRuntime.InvokeVoidAsync("window.print");
+    }
+}
